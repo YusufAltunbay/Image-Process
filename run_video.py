@@ -3,6 +3,7 @@
 Örnekler:
   python run_video.py --source 0 --show                 # webcam
   python run_video.py --source in.mp4 --output out.mp4  # dosya
+  python run_video.py --blocks 0 --strength 16 --shape rect --feather 0  # eski sabit mozaik
 """
 import argparse
 
@@ -17,7 +18,13 @@ def main():
     p.add_argument("--output", default=None)
     p.add_argument("--detector", default="yunet", choices=["yunet", "haar"])
     p.add_argument("--method", default="mosaic")
-    p.add_argument("--strength", type=int, default=16)
+    p.add_argument("--strength", type=int, default=16,
+                   help="Sabit blok boyutu (piksel); yalnızca --blocks 0 iken kullanılır")
+    p.add_argument("--blocks", type=int, default=8,
+                   help="Yüzün uzun kenarındaki blok sayısı (uyarlanabilir). 0 = sabit --strength")
+    p.add_argument("--shape", default="ellipse", choices=["ellipse", "rect"])
+    p.add_argument("--feather", type=float, default=0.15,
+                   help="Dışa doğru kenar yumuşatma (kutu kenarına oran). 0 = kapalı")
     p.add_argument("--detect-every", type=int, default=5)
     p.add_argument("--tracker", default="template", choices=["template", "mil", "csrt", "kcf"])
     p.add_argument("--no-tracker", action="store_true")
@@ -31,7 +38,8 @@ def main():
         print("Pencere açılıyor... Çıkmak için pencere seçiliyken 'q' tuşuna basın.")
     anon = VideoAnonymizer(
         get_detector(a.detector),
-        lambda img, boxes: anonymize(img, boxes, a.method, a.strength),
+        lambda img, boxes: anonymize(img, boxes, a.method, a.strength,
+                                     blocks=a.blocks or None, shape=a.shape, feather=a.feather),
         detect_every=a.detect_every, use_tracker=not a.no_tracker, tracker=a.tracker)
     stats = process_video(source, a.output, anon, show=a.show)
     print(f"{stats['frames']} kare, {stats['fps']:.1f} FPS")
