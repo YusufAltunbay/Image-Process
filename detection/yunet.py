@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from .base import Box, Detector
+from .paths import cv_safe_path
 
 DEFAULT_MODEL = Path(__file__).resolve().parent.parent / "models" / "face_detection_yunet_2023mar.onnx"
 
@@ -21,7 +22,7 @@ class YuNetFaceDetector(Detector):
         model_path = Path(model_path)
         if not model_path.exists():
             raise FileNotFoundError(f"YuNet modeli bulunamadı: {model_path}. scripts/download_models.py çalıştırın.")
-        self.net = cv2.FaceDetectorYN.create(str(model_path), "", (320, 320),
+        self.net = cv2.FaceDetectorYN.create(cv_safe_path(model_path), "", (320, 320),
                                              score_threshold, nms_threshold, top_k)
         self._size = None
 

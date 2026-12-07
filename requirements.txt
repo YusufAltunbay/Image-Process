@@ -1,5 +1,8 @@
 opencv-python
 numpy
 scikit-image
+pandas
+matplotlib
 streamlit
 pytest
+# Gerçek yeniden tanıma ölçümü için (isteğe bağlı, ağır): deepface

@@ -36,10 +36,12 @@ def main():
         a.show = True  # çıktı dosyası yoksa sonucu en azından ekranda göster
     if a.show:
         print("Pencere açılıyor... Çıkmak için pencere seçiliyken 'q' tuşuna basın.")
+    method_kwargs = {"shape": a.shape, "feather": a.feather}
+    if a.method == "mosaic":  # blocks yalnızca mozaik içindir
+        method_kwargs["blocks"] = a.blocks or None
     anon = VideoAnonymizer(
         get_detector(a.detector),
-        lambda img, boxes: anonymize(img, boxes, a.method, a.strength,
-                                     blocks=a.blocks or None, shape=a.shape, feather=a.feather),
+        lambda img, boxes: anonymize(img, boxes, a.method, a.strength, **method_kwargs),
         detect_every=a.detect_every, use_tracker=not a.no_tracker, tracker=a.tracker)
     stats = process_video(source, a.output, anon, show=a.show)
     print(f"{stats['frames']} kare, {stats['fps']:.1f} FPS")

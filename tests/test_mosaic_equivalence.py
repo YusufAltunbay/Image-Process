@@ -9,7 +9,7 @@ def _loop_reference(region, b):
     h, w = region.shape[:2]
     for y in range(0, h, b):
         for x in range(0, w, b):
-            out[y:y + b, x:x + b] = region[y:y + b, x:x + b].mean(axis=(0, 1)).astype(region.dtype)
+            out[y:y + b, x:x + b] = region[y:y + b, x:x + b].mean(axis=(0, 1)).round().astype(region.dtype)
     return out
 
 
