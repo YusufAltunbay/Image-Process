@@ -102,3 +102,28 @@ Yusuf'un modülü: Haar ve YuNet yüz tespiti, takip, video/webcam akışı, tes
 - **Kutu genişletme tek yerde:** `detection.boxes.prepare_boxes` kutuları %20 genişletir (`VideoAnonymizer(expand=0.2)`). Bu yüzden `anonymize(...)` çağrısında `expand` verilmez (varsayılan 0); ikisi birlikte verilirse kutu iki kez büyür.
 - `run_video.py`: `--blocks` yalnızca `mosaic` yöntemine iletilir; `--shape` ve `--feather` tüm yöntemlerde çalışır (`--method gaussian --strength 15` gibi).
 - Model dosyaları yolu `Masaüstü` gibi ASCII dışı karakter içerse bile yüklenir (`detection/paths.py`; OpenCV Windows'ta bu yolları okuyamaz).
+
+## Deneyler ve grafikler (`scripts/run_experiments.py`, `evaluation/plots.py`)
+
+```
+python scripts/run_experiments.py --demo --quick                       # sentetik veriyle boru hattını dene
+python scripts/run_experiments.py --data data/lfw --embedder sface --sface-model models/face_recognition_sface_2021dec.onnx \
+       --expand 0.2 --shape ellipse --feather 0.15                     # gerçek ölçüm
+```
+
+`--out` (varsayılan `results/experiments/`) içine yazılanlar:
+
+| Dosya | İçerik |
+|---|---|
+| `quality.csv`, `quality_summary.csv` | Görüntü başına / ortalama PSNR, SSIM (kutu içi), süre, `leak_px` (0 olmak zorunda; betik değilse durur) |
+| `reid.csv` | Yeniden tanıma: rank-1/5, taban çizgisi, `relative`, `n_failed` |
+| `safe_threshold.csv` | Yöntem başına güvenli eşik (`--max-relative`, varsayılan 0.1) |
+| `curves_rank1.png`, `curves_ssim.png` | Şiddete göre eğriler (yöntem başına panel; blok ve çekirdek boyutları aynı eksende karıştırılmaz) |
+| `tradeoff.png` | Gizlilik–kalite dengesi: x = kutu içi SSIM, y = rank-1 (sağ-alt en iyi) |
+| `grid.png` | Görsel örnek ızgarası (satır = yöntem, sütun = şiddet) |
+| `results.md` | Tüm tabloların ve grafiklerin tek sayfa özeti |
+
+- `--expand`, tespit modülündekiyle (`VideoAnonymizer(expand=0.2)`) aynı olmalı.
+- `--demo`/`pixel` embedder sonuçları gerçek bir yüz tanıma modelini temsil etmez; `results.md` bunu belirtir.
+- SFace modeli: [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (`face_recognition_sface_2021dec.onnx`).
+- Grafik renkleri yönteme sabit bağlıdır (mosaic mavi, gaussian turuncu, ...), doğrulanmış bir paletten gelir; renk körlüğü için her yöntemin kendi işareti ve doğrudan etiketi vardır.
