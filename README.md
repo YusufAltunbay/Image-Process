@@ -127,3 +127,17 @@ python scripts/run_experiments.py --data data/lfw --embedder sface --sface-model
 - `--demo`/`pixel` embedder sonuçları gerçek bir yüz tanıma modelini temsil etmez; `results.md` bunu belirtir.
 - SFace modeli: [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (`face_recognition_sface_2021dec.onnx`).
 - Grafik renkleri yönteme sabit bağlıdır (mosaic mavi, gaussian turuncu, ...), doğrulanmış bir paletten gelir; renk körlüğü için her yöntemin kendi işareti ve doğrudan etiketi vardır.
+
+## Arayüz (`app.py`, Streamlit)
+
+```
+streamlit run app.py
+```
+
+- **Parametre paneli (sol):** yöntem, şiddet (yönteme göre blok/çekirdek/uzunluk/oran), gerçekleme (OpenCV veya elle), açı, tohum, mozaikte yüz başına blok sayısı, kutu genişletme, şekil (dikdörtgen/elips), kenar yumuşatma, tespitçi (YuNet/Haar).
+- **Görüntü sekmesi:** örnek görüntü, dosya yükleme veya kamera anlık görüntüsü. Önce/sonra yan yana, **kaydırıcı** ile karşılaştırma ve kutuları gösteren görünüm. Tespit edilen kutular tabloda düzenlenebilir, satır eklenebilir (tespit kaçırırsa elle girin). Kutu sayısı, süre, kutu içi PSNR/SSIM ve sızıntı (0 olmalı) gösterilir; sonuç PNG olarak indirilir.
+- **Video sekmesi:** yükle, "Videoyu işle" (tespit her N karede bir + takip), sonucu oynat ve indir. `ffmpeg` kuruluysa çıktı tarayıcıların oynatabildiği H.264'e çevrilir; yoksa mp4v kalır (indirip açın).
+- Gerçek zamanlı webcam için: `python run_video.py --source 0 --show`.
+- Kutu genişletme yalnızca arayüzdeki ayarla uygulanır (tespit kutularına); anonimleştirme çağrısına ayrıca verilmez.
+- Yüz görüntüleri işlendiği için `.streamlit/config.toml` sunucuyu yalnızca `localhost`'ta dinletir ve kullanım istatistiğini kapatır.
+- Elle (NumPy) median/adaptive büyük görüntüde yavaştır (12 MP'de onlarca saniye); günlük kullanımda OpenCV gerçeklemesini seçin.

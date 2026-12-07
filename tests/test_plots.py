@@ -64,8 +64,11 @@ def test_empty_df_gives_clear_error(tmp_path):
 
 
 def test_cli_friendly_errors(tmp_path):
+    import os
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    run_kw = dict(capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     base = [sys.executable, str(ROOT / "scripts" / "run_experiments.py"), "--out", str(tmp_path)]
-    r = subprocess.run(base + ["--data", str(tmp_path / "yok")], capture_output=True, text=True)
+    r = subprocess.run(base + ["--data", str(tmp_path / "yok")], **run_kw)
     assert r.returncode != 0 and "bulunamadı" in r.stderr and "Traceback" not in r.stderr
-    r = subprocess.run(base, capture_output=True, text=True)
+    r = subprocess.run(base, **run_kw)
     assert r.returncode != 0 and "--demo" in r.stderr

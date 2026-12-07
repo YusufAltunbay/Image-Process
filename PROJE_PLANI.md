@@ -77,7 +77,7 @@ Image-Process/
 ├── evaluation/       metrics, sweep, reid (Ersin), detection_metrics (Yusuf), plots
 ├── scripts/          run_experiments.py, download_models.py
 ├── run_video.py      komut satırından video/webcam
-├── app.py            (Streamlit, henüz yok)
+├── app.py            Streamlit arayüzü (mantık: ui/support.py)
 ├── data/  models/  results/  report/
 ├── tests/
 └── requirements.txt
@@ -102,6 +102,6 @@ Image-Process/
 | Anonimleştirme yöntemleri (mozaik, Gauss, ortalama, medyan, hareket, karıştırma, uyarlanabilir), eliptik maske, dışa yumuşatma | Tamam, testli |
 | Tespit (Haar, YuNet), takip, video/webcam, tespit metrikleri | Tamam (Yusuf) |
 | Kalite metrikleri, sızıntı kontrolü, yeniden tanıma saldırısı, güvenli eşik, grafikler, deney betiği | Tamam; yalnızca sentetik veri ve basit referans modelle denendi |
-| Gerçek yeniden tanıma ölçümü (SFace/DeepFace + LFW alt kümesi) | Yapılacak |
-| Streamlit arayüzü (`app.py`), önce/sonra görünümü | Yapılacak |
+| Gerçek yeniden tanıma ölçümü (SFace + LFW, 200 kişi, 1.497 sorgu) | Tamam (Yusuf), bulgular: `results/experiments_lfw/BULGULAR.md`. Açık: elips + yumuşatma ve etiketli (gerçek) kutularla ölçüm, bulanık yüzlerle eğitilmiş saldırgan |
+| Streamlit arayüzü (`app.py`): yöntem/şiddet paneli, önce/sonra (yan yana ve kaydırıcı), kutu düzenleme, metrikler, video | Tamam, testli |
 | Rapor, sunum, demo videosu | Yapılacak |

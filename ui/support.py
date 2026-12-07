@@ -1,0 +1,151 @@
+"""Streamlit arayüzünün mantığı (Streamlit'ten bağımsız, test edilebilir)."""
+import shutil
+import subprocess
+import time
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+
+from anonymize import METHODS, anonymize
+from detection.boxes import prepare_boxes
+from detection.video import VideoAnonymizer, process_video
+from evaluation.metrics import box_metrics
+
+FILTERS = ("gaussian", "mean", "median")
+BASES = ("mosaic", "gaussian", "mean", "median", "motion", "shuffle")
+
+
+@dataclass(frozen=True)
+class Spec:
+    label: str
+    strength_label: str
+    lo: float
+    hi: float
+    step: float
+    default: float
+    help: str = ""
+
+
+SPECS = {
+    "mosaic": Spec("Mozaik", "Blok boyutu (px)", 2, 64, 1, 16, "Küçük blok = detay korunur (zayıf gizleme)."),
+    "gaussian": Spec("Gauss bulanıklığı", "Çekirdek boyutu (px)", 3, 101, 2, 31, "Çekirdek tek sayıdır."),
+    "mean": Spec("Ortalama (kutu) filtresi", "Çekirdek boyutu (px)", 3, 101, 2, 31),
+    "median": Spec("Medyan filtresi", "Çekirdek boyutu (px)", 3, 101, 2, 31, "Elle (manual) gerçekleme büyük çekirdekte yavaştır."),
+    "motion": Spec("Hareket bulanıklığı", "Çizgi uzunluğu (px)", 3, 101, 2, 31),
+    "shuffle": Spec("Piksel karıştırma", "Blok boyutu (px)", 2, 64, 1, 8,
+                    "Bloktaki piksel değerleri korunur; tek başına güçlü mahremiyet sağlamaz."),
+    "adaptive": Spec("Uyarlanabilir (yüz boyutuna göre)", "Kısa kenara oran", 0.05, 0.6, 0.01, 0.2,
+                     "Her kutu için şiddet = oran × kısa kenar; büyük yüz büyük çekirdek alır."),
+}
+assert set(SPECS) == set(METHODS), "SPECS ve anonymize.METHODS uyumsuz"
+
+
+def decode_image(data: bytes):
+    """Bayt dizisinden BGR (3 kanal) görüntü; çözülemezse None."""
+    if not data:
+        return None
+    arr = np.frombuffer(data, np.uint8)
+    return cv2.imdecode(arr, cv2.IMREAD_COLOR)
+
+
+def encode_png(img) -> bytes:
+    ok, buf = cv2.imencode(".png", img)
+    if not ok:
+        raise ValueError("PNG kodlanamadı")
+    return buf.tobytes()
+
+
+def clean_boxes(rows, shape_hw):
+    """Tablodan gelen (x, y, w, h) satırlarını int'e çevirir; geçersiz/boş/NaN satırları atar."""
+    out = []
+    for r in rows:
+        try:
+            x, y, w, h = (int(round(float(v))) for v in r)
+        except (TypeError, ValueError):
+            continue
+        if w > 0 and h > 0:
+            out.append((x, y, w, h))
+    return out
+
+
+def final_boxes(raw_boxes, shape_hw, expand):
+    """Ham kutuları birleştirir, genişletir ve kırpar. Kutu genişletme SADECE burada yapılır;
+    anonymize() çağrısına ayrıca expand verilmez (çift genişleme olmasın)."""
+    h, w = shape_hw
+    return prepare_boxes(clean_boxes(raw_boxes, shape_hw), w, h, expand)
+
+
+def call_args(method, strength, shape="rect", feather=0.0, impl="cv", blocks=None, angle=0.0, seed=0,
+              base="gaussian"):
+    """Seçili yönteme uygun (strength, kwargs) üretir; yöntemin tanımadığı parametreyi iletmez."""
+    kw = {"shape": shape, "feather": float(feather)}
+    target = base if method == "adaptive" else method
+    if target in FILTERS or target == "motion":
+        kw["impl"] = impl
+    if target == "motion":
+        kw["angle"] = float(angle)
+    if target == "shuffle":
+        kw["seed"] = int(seed)
+    if method == "mosaic" and blocks:
+        kw["blocks"] = int(blocks)
+    if method == "adaptive":
+        kw["base"] = base
+        return float(strength), kw
+    if method in ("mosaic", "shuffle", *FILTERS, "motion"):
+        strength = int(strength)
+    return strength, kw
+
+
+def run(img, boxes, method, strength, **opts):
+    """Anonimleştirir ve ölçer. boxes: final_boxes çıktısı (zaten genişletilmiş).
+    Döner: {"out", "ms", "psnr_in", "ssim_in", "ssim_full", "leak_px"}."""
+    s, kw = call_args(method, strength, **opts)
+    t0 = time.perf_counter()
+    out = anonymize(img, boxes, method, s, **kw)
+    ms = (time.perf_counter() - t0) * 1000
+    m = box_metrics(img, out, boxes, 0.0, kw["feather"], full_ssim=False) if boxes else \
+        {"psnr_in": float("nan"), "ssim_in": float("nan"), "ssim_full": float("nan"), "leak_px": 0}
+    return {"out": out, "ms": ms, **m}
+
+
+def draw_boxes(img, boxes, color=(60, 200, 60)):
+    out = img.copy()
+    t = max(2, round(max(img.shape[:2]) / 400))
+    for (x, y, w, h) in boxes:
+        cv2.rectangle(out, (x, y), (x + w, y + h), color, t)
+    return out
+
+
+def split_view(before, after, pos: float):
+    """Soldan pos (0–1) oranında orijinal, kalanı anonim; bölme çizgisi çizilir."""
+    h, w = before.shape[:2]
+    x = int(round(np.clip(pos, 0, 1) * w))
+    comp = np.concatenate([before[:, :x], after[:, x:]], axis=1)
+    cv2.line(comp, (x, 0), (x, h - 1), (255, 255, 255), max(2, w // 400))
+    return comp
+
+
+def anonymize_video(src, dst, detector, method, strength, detect_every=5, expand=0.2, tracker="template", **opts):
+    """Videoyu işleyip dst'ye yazar. tracker: 'template' | 'mil' | 'yok'. İstatistik döner (frames, fps, ...).
+    Kutu genişletme VideoAnonymizer'da yapılır (anonymize'a expand verilmez)."""
+    s, kw = call_args(method, strength, **opts)
+    va = VideoAnonymizer(detector, lambda f, b: anonymize(f, b, method, s, **kw),
+                         detect_every=detect_every, expand=expand, use_tracker=tracker != "yok",
+                         tracker="template" if tracker == "yok" else tracker)
+    return process_video(str(src), str(dst), va)
+
+
+def reencode_h264(src, dst) -> bool:
+    """ffmpeg varsa videoyu tarayıcıların oynatabildiği H.264'e çevirir (OpenCV mp4v yazar, tarayıcı oynatmaz).
+    Başarılıysa True; ffmpeg yoksa/başarısızsa False (dst yazılmaz)."""
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        return False
+    cmd = [exe, "-y", "-loglevel", "error", "-i", str(src), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+           "-movflags", "+faststart", str(dst)]
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, timeout=600)
+    except (subprocess.SubprocessError, OSError):
+        return False
+    return True

@@ -59,9 +59,11 @@ def leakage(orig: np.ndarray, anon: np.ndarray, boxes, expand: float = 0.0, feat
     return int((diff & outside).sum())
 
 
-def box_metrics(orig: np.ndarray, anon: np.ndarray, boxes, expand: float = 0.0, feather: float = 0.0) -> dict:
+def box_metrics(orig: np.ndarray, anon: np.ndarray, boxes, expand: float = 0.0, feather: float = 0.0,
+                full_ssim: bool = True) -> dict:
     """Kutular içindeki ortalama PSNR/SSIM (kutu başına hesaplanıp ortalanır), tüm görüntü SSIM'i ve sızıntı.
 
+    full_ssim=False tüm görüntü SSIM'ini atlar (nan döner; büyük görüntülerde en pahalı adım).
     Değişmemiş kutunun PSNR'ı PSNR_CAP (100 dB) sayılır; böylece "anonimleşmemiş kutu" ortalamada görünür kalır."""
     ps, ss = [], []
     for box in boxes:
@@ -75,6 +77,6 @@ def box_metrics(orig: np.ndarray, anon: np.ndarray, boxes, expand: float = 0.0, 
     return {
         "psnr_in": float(np.mean(ps)) if ps else float("nan"),
         "ssim_in": float(np.mean(valid_ssim)) if valid_ssim else float("nan"),
-        "ssim_full": ssim(orig, anon),
+        "ssim_full": ssim(orig, anon) if full_ssim else float("nan"),
         "leak_px": leakage(orig, anon, boxes, expand, feather),
     }
