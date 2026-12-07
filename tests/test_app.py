@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -70,7 +72,7 @@ def test_draw_boxes():
 
 # ---- uçtan uca (Streamlit AppTest, başsız)
 def _app():
-    return AppTest.from_file("app.py", default_timeout=60).run()
+    return AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=60).run()
 
 
 def test_app_starts_and_renders_sample():
