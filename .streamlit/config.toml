@@ -1,0 +1,6 @@
+[server]
+# Yüz görüntüleri işlendiği için yalnızca yerel makineden erişilsin.
+address = "localhost"
+
+[browser]
+gatherUsageStats = false

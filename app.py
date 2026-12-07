@@ -1,0 +1,165 @@
+"""Mahremiyet koruma arayüzü.  Çalıştır:  streamlit run app.py"""
+import hashlib
+import shutil
+import tempfile
+from pathlib import Path
+
+import cv2
+import pandas as pd
+import streamlit as st
+
+from detection import get_detector
+from ui.support import (BASES, FILTERS, SPECS, anonymize_video, decode_image, draw_boxes, encode_png, final_boxes,
+                        reencode_h264, run, split_view)
+
+ROOT = Path(__file__).resolve().parent
+st.set_page_config(page_title="Mahremiyet Koruma", page_icon="🛡️", layout="wide")
+
+
+@st.cache_resource(show_spinner=False)
+def load_detector(name):
+    return get_detector(name)
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def detect_cached(key, det_name, _img):
+    """Tespit sonucu (görüntü özeti + tespitçi anahtarıyla önbellekli): her widget değişiminde yeniden çalışmaz."""
+    return load_detector(det_name).detect(_img)
+
+
+def bgr2rgb(img):
+    return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+
+# ------------------------------------------------------------------ kenar çubuğu: parametreler
+with st.sidebar:
+    st.header("Parametreler")
+    method = st.selectbox("Yöntem", list(SPECS), format_func=lambda m: SPECS[m].label)
+    spec = SPECS[method]
+    strength = st.slider(spec.strength_label, spec.lo, spec.hi, spec.default, spec.step, help=spec.help or None)
+
+    opts = {}
+    base = "gaussian"
+    if method == "adaptive":
+        base = st.selectbox("Altta yatan yöntem", BASES, index=BASES.index("gaussian"), format_func=lambda m: SPECS[m].label)
+    target = base if method == "adaptive" else method
+    if method == "mosaic":
+        if st.checkbox("Yüz başına blok sayısı (uyarlanabilir)", help="Her yüzün uzun kenarında yaklaşık bu kadar blok olur; blok boyutu yok sayılır."):
+            opts["blocks"] = st.slider("Blok sayısı", 2, 32, 8)
+    if target in FILTERS or target == "motion":
+        opts["impl"] = "manual" if st.radio("Gerçekleme", ["OpenCV", "Elle (NumPy)"], horizontal=True) != "OpenCV" else "cv"
+    if target == "motion":
+        opts["angle"] = st.slider("Açı (°)", 0, 180, 0, help="0 = yatay, 90 = dikey")
+    if target == "shuffle":
+        opts["seed"] = st.number_input("Tohum (seed)", 0, 10**6, 0)
+
+    st.subheader("Bölge")
+    expand = st.slider("Kutu genişletme", 0.0, 0.6, 0.2, 0.05, help="Tespit kutusunu oransal büyütür. Yalnızca burada uygulanır.")
+    shape = st.radio("Şekil", ["rect", "ellipse"], format_func=lambda s: "Dikdörtgen" if s == "rect" else "Elips", horizontal=True)
+    feather = st.slider("Kenar yumuşatma", 0.0, 0.5, 0.0, 0.05, help="Yalnızca dışa doğrudur; şeklin içi tam anonim kalır.")
+    if shape == "ellipse" and feather == 0:
+        st.caption("Elips köşeleri orijinal kalır; tam kapatmak için kutu genişletmeyi artırın.")
+
+    st.subheader("Tespit")
+    det_name = st.selectbox("Yüz tespitçisi", ["yunet", "haar"], help="YuNet yan profil ve küçük yüzlerde daha başarılıdır.")
+
+st.title("🛡️ Görüntülerde mahremiyet koruma")
+tab_img, tab_vid = st.tabs(["Görüntü", "Video"])
+
+# ------------------------------------------------------------------ görüntü sekmesi
+with tab_img:
+    source = st.radio("Kaynak", ["Örnek görüntü", "Dosya yükle", "Kamera (anlık görüntü)"], horizontal=True)
+    data, name = None, ""
+    if source == "Örnek görüntü":
+        samples = sorted(p for p in (ROOT / "data").glob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
+        if samples:
+            pick = st.selectbox("Örnek", samples, format_func=lambda p: p.name)
+            data, name = pick.read_bytes(), pick.name
+        else:
+            st.info("`data/` klasöründe örnek görüntü yok; dosya yükleyin.")
+    elif source == "Dosya yükle":
+        up = st.file_uploader("Görüntü", type=["jpg", "jpeg", "png", "bmp", "webp"])
+        if up:
+            data, name = up.getvalue(), up.name
+    else:
+        cam = st.camera_input("Fotoğraf çek")
+        if cam:
+            data, name = cam.getvalue(), "kamera.png"
+        st.caption("Gerçek zamanlı webcam için: `python run_video.py --source 0 --show`")
+
+    img = decode_image(data) if data else None
+    if source != "Örnek görüntü" and not data:
+        st.info("Bir görüntü yükleyin veya fotoğraf çekin.")
+    elif data is not None and img is None:
+        st.error("Görüntü okunamadı (bozuk veya boş dosya).")
+    if img is not None:
+        H, W = img.shape[:2]
+        key = hashlib.md5(data).hexdigest()[:10]
+        try:
+            raw = detect_cached(key, det_name, img)
+        except Exception as e:  # model yok, OpenCV sürümü uyumsuz vb.
+            st.warning(f"Tespitçi çalışmadı ({e}). Kutuları elle girin.")
+            raw = []
+
+        with st.expander(f"Tespit edilen kutular ({len(raw)}) — düzenleyebilir, satır ekleyebilirsiniz", expanded=not raw):
+            df = st.data_editor(pd.DataFrame(raw, columns=["x", "y", "w", "h"]), num_rows="dynamic",
+                                key=f"boxes_{key}_{det_name}", width="stretch")
+        boxes = final_boxes(df.values.tolist(), (H, W), expand)
+
+        if not boxes:
+            st.info("Anonimleştirilecek kutu yok. Tespit edilemediyse yukarıdaki tabloya (x, y, w, h) ekleyin.")
+        slow = opts.get("impl") == "manual" and (target in ("median",) or method == "adaptive")
+        with st.spinner("Elle (NumPy) gerçekleme büyük görüntüde yavaş olabilir..." if slow else "İşleniyor..."):
+            res = run(img, boxes, method, strength, shape=shape, feather=feather, base=base, **opts)
+
+        t1, t2, t3 = st.tabs(["Yan yana", "Kaydırıcı", "Kutular"])
+        with t1:
+            a, b = st.columns(2)
+            a.image(bgr2rgb(img), caption="Önce", width="stretch")
+            b.image(bgr2rgb(res["out"]), caption="Sonra", width="stretch")
+        with t2:
+            pos = st.slider("Bölme konumu", 0, 100, 50, format="%d%%")
+            st.image(bgr2rgb(split_view(img, res["out"], pos / 100)), caption="Sol: önce · Sağ: sonra", width="stretch")
+        with t3:
+            st.image(bgr2rgb(draw_boxes(img, boxes)), caption="Anonimleştirilen bölgeler (genişletme uygulanmış)", width="stretch")
+
+        c = st.columns(5)
+        c[0].metric("Kutu sayısı", len(boxes))
+        c[1].metric("Süre", f"{res['ms']:.1f} ms")
+        c[2].metric("PSNR (kutu içi)", "-" if res["psnr_in"] != res["psnr_in"] else f"{res['psnr_in']:.1f} dB",
+                    help="Düşük = kutu içi görüntü daha çok değişti. Değişmemiş kutu 100 dB sayılır.")
+        c[3].metric("SSIM (kutu içi)", "-" if res["ssim_in"] != res["ssim_in"] else f"{res['ssim_in']:.2f}",
+                    help="Düşük = kutu içi benzerlik azaldı (daha güçlü gizleme, daha çok bilgi kaybı).")
+        c[4].metric("Sızıntı (px)", res["leak_px"], help="Kutu ve yumuşatma payı dışında değişen piksel sayısı; 0 olmalı.")
+        if res["leak_px"]:
+            st.error("Kutu dışında piksel değişti!")
+        st.download_button("Sonucu indir (PNG)", encode_png(res["out"]), file_name=f"anonim_{Path(name).stem}.png", mime="image/png")
+
+# ------------------------------------------------------------------ video sekmesi
+with tab_vid:
+    st.write("Videoyu seçili yöntem ve parametrelerle işler (tespit her N karede bir, aradaki karelerde takip).")
+    vc = st.columns(3)
+    detect_every = vc[0].slider("Tespit aralığı (kare)", 1, 30, 5)
+    tracker = vc[1].selectbox("Takipçi", ["template", "mil", "yok"], help="csrt/kcf OpenCV contrib gerektirir.")
+    vup = st.file_uploader("Video", type=["mp4", "avi", "mov", "mkv"])
+    if vup and st.button("Videoyu işle", type="primary"):
+        tmp = Path(tempfile.mkdtemp(prefix="privacy_vid_"))
+        try:
+            src, dst, web = tmp / ("in" + Path(vup.name).suffix), tmp / "out.mp4", tmp / "web.mp4"
+            src.write_bytes(vup.getvalue())
+            with st.spinner("İşleniyor..."):
+                stats = anonymize_video(src, dst, load_detector(det_name), method, strength, detect_every=detect_every,
+                                        expand=expand, tracker=tracker, shape=shape, feather=feather, base=base, **opts)
+                if stats["frames"] == 0:
+                    raise OSError("Videoda okunabilir kare yok.")
+                h264 = reencode_h264(dst, web)
+            st.success(f"{stats['frames']} kare, {stats['fps']:.1f} FPS")
+            out_bytes = (web if h264 else dst).read_bytes()
+            st.video(out_bytes)
+            if not h264:
+                st.caption("ffmpeg bulunamadı: çıktı mp4v kodeğinde, tarayıcı oynatmayabilir; indirip açın.")
+            st.download_button("Videoyu indir", out_bytes, file_name="anonim.mp4", mime="video/mp4")
+        except (OSError, ValueError) as e:
+            st.error(f"Video işlenemedi: {e}")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
