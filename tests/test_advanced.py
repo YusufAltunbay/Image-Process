@@ -90,8 +90,8 @@ def test_adaptive_matches_manual_per_box_and_overlap_uses_original():
 
 
 def test_adaptive_forwards_kwargs_and_validates():
-    out = anonymize(IMG, [(30, 30, 80, 60)], "adaptive", 0.2, base="median", shape="ellipse", feather=0.3, expand=0.2)
-    assert out.shape == IMG.shape and (out[:20] == IMG[:20]).all()
+    out = anonymize(IMG, [(30, 30, 80, 60)], "adaptive", 0.2, base="median", shape="ellipse", feather=0.1, expand=0.2)
+    assert out.shape == IMG.shape and (out[:15] == IMG[:15]).all()   # kutu y=24, pay ~6
     for bad in ({"base": "adaptive"}, {"base": "yok"}):
         with pytest.raises(ValueError):
             anonymize(IMG, [(0, 0, 9, 9)], "adaptive", 0.2, **bad)

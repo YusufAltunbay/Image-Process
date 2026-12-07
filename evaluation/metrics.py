@@ -7,7 +7,7 @@ ama aynı zamanda daha çok bilgi kaybı). Kutu dışı yalnızca sızıntı/yan
 import numpy as np
 from skimage.metrics import structural_similarity
 
-from anonymize.core import clip_box
+from anonymize.core import affected_rect, clip_box
 
 
 PSNR_CAP = 100.0  # box_metrics içinde sonsuz PSNR bu değere kırpılır (değişmemiş kutu ortalamayı bozmasın)
@@ -38,26 +38,28 @@ def ssim(a: np.ndarray, b: np.ndarray, data_range: float = None) -> float:
                                        channel_axis=2 if a.ndim == 3 else None))
 
 
-def box_union_mask(shape, boxes, expand: float = 0.0) -> np.ndarray:
-    """Kutuların (expand uygulanmış, kırpılmış) birleşimi için bool maske."""
+def box_union_mask(shape, boxes, expand: float = 0.0, feather: float = 0.0) -> np.ndarray:
+    """Kutuların (expand ve dışa yumuşatma payı uygulanmış, kırpılmış) birleşimi için bool maske."""
     m = np.zeros(shape[:2], bool)
     for box in boxes:
-        x1, y1, x2, y2 = clip_box(box, shape, expand)
+        x1, y1, x2, y2 = affected_rect(box, shape, expand, feather)
         if x2 > x1 and y2 > y1:
             m[y1:y2, x1:x2] = True
     return m
 
 
-def leakage(orig: np.ndarray, anon: np.ndarray, boxes, expand: float = 0.0) -> int:
-    """Kutu DIŞINDA orijinalden farklı olan piksel sayısı. 0 olmalı (yan etki yok)."""
-    outside = ~box_union_mask(orig.shape, boxes, expand)
+def leakage(orig: np.ndarray, anon: np.ndarray, boxes, expand: float = 0.0, feather: float = 0.0) -> int:
+    """Kutu (ve varsa yumuşatma payı) DIŞINDA orijinalden farklı olan piksel sayısı. 0 olmalı (yan etki yok).
+
+    Anonimleştirmede feather kullandıysanız aynı değeri burada da verin."""
+    outside = ~box_union_mask(orig.shape, boxes, expand, feather)
     diff = orig != anon
     if diff.ndim == 3:
         diff = diff.any(axis=2)
     return int((diff & outside).sum())
 
 
-def box_metrics(orig: np.ndarray, anon: np.ndarray, boxes, expand: float = 0.0) -> dict:
+def box_metrics(orig: np.ndarray, anon: np.ndarray, boxes, expand: float = 0.0, feather: float = 0.0) -> dict:
     """Kutular içindeki ortalama PSNR/SSIM (kutu başına hesaplanıp ortalanır), tüm görüntü SSIM'i ve sızıntı.
 
     Değişmemiş kutunun PSNR'ı PSNR_CAP (100 dB) sayılır; böylece "anonimleşmemiş kutu" ortalamada görünür kalır."""
@@ -74,5 +76,5 @@ def box_metrics(orig: np.ndarray, anon: np.ndarray, boxes, expand: float = 0.0) 
         "psnr_in": float(np.mean(ps)) if ps else float("nan"),
         "ssim_in": float(np.mean(valid_ssim)) if valid_ssim else float("nan"),
         "ssim_full": ssim(orig, anon),
-        "leak_px": leakage(orig, anon, boxes, expand),
+        "leak_px": leakage(orig, anon, boxes, expand, feather),
     }

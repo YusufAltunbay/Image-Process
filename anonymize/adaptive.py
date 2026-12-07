@@ -1,5 +1,5 @@
 """Uyarlanabilir şiddet: bölge boyutuna göre çekirdek/blok boyutunu seçer."""
-from .core import clip_box
+from .core import affected_rect, clip_box
 
 
 def adaptive(img, boxes, strength=0.2, base="gaussian", expand=0.0, min_strength=3, **kwargs):
@@ -21,5 +21,7 @@ def adaptive(img, boxes, strength=0.2, base="gaussian", expand=0.0, min_strength
             continue
         k = max(int(min_strength), int(round(strength * min(x2 - x1, y2 - y1))))
         res = METHODS[base](img, [box], k, expand=expand, **kwargs)
-        out[y1:y2, x1:x2] = res[y1:y2, x1:x2]
+        # Dışa yumuşatma kutunun etrafında pay değiştirir: o payı da kopyala.
+        ax1, ay1, ax2, ay2 = affected_rect(box, img.shape, expand, kwargs.get("feather", 0.0))
+        out[ay1:ay2, ax1:ax2] = res[ay1:ay2, ax1:ax2]
     return out

@@ -87,3 +87,15 @@ def test_unchanged_box_counts_in_average_with_cap():
 def test_summarize_ignores_inf_in_extra_metrics():
     df = run_sweep([(IMG, BOXES)] * 2, {"mean": [5]}, extra_metrics=[lambda o, a, b: {"v": float("inf")}])
     assert np.isnan(summarize(df)["v"].iloc[0])
+
+
+@pytest.mark.parametrize("method", ["mosaic", "gaussian", "median", "adaptive"])
+def test_leakage_accounts_for_outward_feather(method):
+    kw = {"base": "gaussian"} if method == "adaptive" else {}
+    s = 0.2 if method == "adaptive" else 15
+    out = anonymize(IMG, BOXES, method, s, shape="ellipse", feather=0.25, expand=0.1, **kw)
+    assert leakage(IMG, out, BOXES, expand=0.1, feather=0.25) == 0
+    assert leakage(IMG, out, BOXES, expand=0.1, feather=0.0) > 0      # yumuşatma payı hesaba katılmazsa görünür
+    assert box_metrics(IMG, out, BOXES, 0.1, 0.25)["leak_px"] == 0
+    df = run_sweep([(IMG, BOXES)], {method: [s]}, expand=0.1, method_kwargs={method: {"shape": "ellipse", "feather": 0.25, **kw}})
+    assert df.leak_px.iloc[0] == 0

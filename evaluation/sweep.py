@@ -35,7 +35,7 @@ def run_sweep(samples, grid=None, expand: float = 0.0, method_kwargs=None, extra
                 out = anonymize(img, boxes, method, s, **kw)
                 ms = (time.perf_counter() - t0) * 1000
                 row = {"image": i, "method": method, "strength": s, "ms": ms,
-                       **box_metrics(img, out, boxes, kw["expand"])}
+                       **box_metrics(img, out, boxes, kw["expand"], kw.get("feather", 0.0))}
                 for f in extra_metrics:
                     row.update(f(img, out, boxes))
                 rows.append(row)

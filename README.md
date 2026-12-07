@@ -25,12 +25,13 @@ out = anonymize(img, boxes, method="gaussian", strength=15, expand=0.2, impl="ma
 - `strength`: mozaikte blok boyutu, filtrelerde çekirdek boyutu (çift verilirse +1 ile tek yapılır).
 - `expand`: kutuyu oransal genişletir (0.2 = %20). Genişletme yalnızca burada yapılmalı, detection tarafında tekrar yapılmamalı.
 - `shape`: `"rect"` (varsayılan) veya `"ellipse"` (kutuya içten teğet elips maske).
-- `feather`: kenar yumuşatma, 0–1 (yarım kenara oranla; 0 = sert kenar). Yumuşatma içeri doğru geçer, kutu dışına taşmaz.
+- `feather`: kenar yumuşatma, kutunun kısa kenarına oranla (0.1 = %10; 0 = sert kenar). Yumuşatma yalnızca **dışarı** doğrudur: şeklin içi tamamen anonim kalır (yüz pikselleri açığa çıkmaz), kutunun etrafında `feather × kısa kenar` kadar bir geçiş payı değişir (`anonymize.core.affected_rect`).
+- `blocks` (yalnızca `mosaic`): verilirse blok boyutu her kutu için uyarlanır (uzun kenarda ≈ `blocks` blok); `strength` yok sayılır. `min_block` en küçük blok boyutu.
 - `impl` (filtreler): `"cv"` OpenCV, `"manual"` NumPy ile elle yazılmış.
 
 | Yöntem | Açıklama | Durum |
 |---|---|---|
-| `mosaic` | Blok ortalaması (elle, vektörel) | ✅ |
+| `mosaic` | Blok ortalaması (elle, vektörel); sabit blok (`strength`) veya yüz başına blok sayısı (`blocks`) | ✅ |
 | `gaussian` | Gauss bulanıklaştırma, `cv` + `manual` | ✅ |
 | `mean` | Ortalama (kutu) filtresi, `cv` + `manual` | ✅ |
 | `median` | Medyan filtresi, `cv` + `manual` | ✅ |
@@ -44,7 +45,7 @@ Notlar:
 - `manual` Gauss, OpenCV ile en fazla ±1–2 seviye farklıdır (k≤7 için OpenCV'nin sabit çekirdekleri kullanılır); `manual` median OpenCV ile birebir aynıdır.
 - `manual` median büyük çekirdekte yavaştır (200×200 bölge, k=51: ~3 sn); FPS ölçümü için `impl="cv"` kullanın.
 - `impl="cv"` median, uint8 dışı görüntüde k>5 ise otomatik `manual`'a düşer.
-- Elips köşeleri ve yumuşatılmış kenar pikselleri orijinali kısmen korur. Yüzü tam kapatmak için `expand` ile kutuyu büyütün (örn. 0.2–0.3); mahremiyet ölçümlerinde bu ayarı sabit tutun.
+- Elips köşeleri orijinal kalır. Yüzü tam kapatmak için `expand` ile kutuyu büyütün (örn. 0.2–0.3); mahremiyet ölçümlerinde bu ayarı sabit tutun.
 - `adaptive` örneği: `anonymize(img, boxes, "adaptive", 0.2, base="gaussian", shape="ellipse", feather=0.3, expand=0.2)`. Her kutu orijinal görüntüden ayrı hesaplanır; çakışmada sonraki kutu üste yazılır.
 - `shuffle` bloktaki piksel değerlerini korur ve seed bilinirse geri alınabilir; mahremiyet iddiası için tek başına kullanmayın.
 - `manual` hareket bulanıklığı yavaştır (1080p, 400×400 kutu, k=31: ~1.4 sn); gerçek zamanlı için `impl="cv"`.
@@ -68,7 +69,7 @@ box_metrics(orig, anon, boxes, expand=0.2)         # tek görüntü için metrik
 
 Notlar:
 - SSIM'i yalnızca kutu dışında ölçmek anlamsızdır (dokunulmayan piksel => 1.0); bu yüzden kalite kutu içinde, kutu dışı ise sızıntı kontrolü olarak ölçülür.
-- `expand` değerini anonimleştirmede kullandığınızla aynı verin, aksi halde `leak_px` > 0 görünür.
+- `expand` ve `feather` değerlerini anonimleştirmede kullandığınızla aynı verin (`box_metrics(..., expand, feather)`; `run_sweep` bunu kendisi yapar), aksi halde `leak_px` > 0 görünür.
 - Değişmemiş kutunun PSNR'ı 100 dB sayılır (ortalamada görünür kalsın diye). Kısa kenarı <3 piksel olan kutu için SSIM `nan`'dır ve ortalamaya girmez.
 - `run_sweep(..., extra_metrics=[f])`: `f(orig, anon, boxes) -> dict` ile yeniden tanıma gibi ek metrikler eklenir.
 
@@ -93,3 +94,11 @@ safe_threshold(df, max_relative=0.1)                # yöntem başına "güvenli
 - `relative = rank1 / baseline_rank1`. Taban çizgisi şansın ≤2 katıysa `relative` NaN olur ve uyarı verilir.
 - `safe_threshold`: relative ≤ eşik olan ve ondan büyük **tüm** şiddetlerde de sağlanan en küçük şiddet; bulunamazsa NaN.
 - Veri setinde aynı görüntünün hem galeride hem sorguda bulunmadığından (kopya dosya) emin olun, aksi halde baseline yapay yükselir.
+
+## Tespit ve video (`detection/`, `run_video.py`)
+
+Yusuf'un modülü: Haar ve YuNet yüz tespiti, takip, video/webcam akışı, tespit metrikleri (`evaluation/detection_metrics.py`). Modeller `models/` altında, `python scripts/download_models.py` ile yeniden indirilir.
+
+- **Kutu genişletme tek yerde:** `detection.boxes.prepare_boxes` kutuları %20 genişletir (`VideoAnonymizer(expand=0.2)`). Bu yüzden `anonymize(...)` çağrısında `expand` verilmez (varsayılan 0); ikisi birlikte verilirse kutu iki kez büyür.
+- `run_video.py`: `--blocks` yalnızca `mosaic` yöntemine iletilir; `--shape` ve `--feather` tüm yöntemlerde çalışır (`--method gaussian --strength 15` gibi).
+- Model dosyaları yolu `Masaüstü` gibi ASCII dışı karakter içerse bile yüklenir (`detection/paths.py`; OpenCV Windows'ta bu yolları okuyamaz).
