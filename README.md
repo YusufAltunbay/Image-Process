@@ -1,0 +1,129 @@
+# Görüntülerde Mahremiyet Koruma
+
+Görüntülerdeki hassas bölgeleri (yüz, plaka) mozaik ve bulanıklaştırmayla anonimleştirir.
+Ayrıntılı plan: [PROJE_PLANI.md](PROJE_PLANI.md).
+
+## Kurulum
+
+```
+pip install -r requirements.txt
+pytest -q
+```
+
+## Anonimleştirme modülü (`anonymize/`)
+
+Ortak arayüz (detection modülü bununla bağlanır):
+
+```python
+from anonymize import anonymize
+
+out = anonymize(img, boxes, method="gaussian", strength=15, expand=0.2, impl="manual")
+```
+
+- `img`: NumPy dizisi, gri (H×W) veya renkli (H×W×C). Girdi değiştirilmez, kopya döner.
+- `boxes`: `(x, y, w, h)` listesi, piksel, sol-üst köşe. Görüntü dışına taşanlar kırpılır.
+- `strength`: mozaikte blok boyutu, filtrelerde çekirdek boyutu (çift verilirse +1 ile tek yapılır).
+- `expand`: kutuyu oransal genişletir (0.2 = %20). Genişletme yalnızca burada yapılmalı, detection tarafında tekrar yapılmamalı.
+- `shape`: `"rect"` (varsayılan) veya `"ellipse"` (kutuya içten teğet elips maske).
+- `feather`: kenar yumuşatma, kutunun kısa kenarına oranla (0.1 = %10; 0 = sert kenar). Yumuşatma yalnızca **dışarı** doğrudur: şeklin içi tamamen anonim kalır (yüz pikselleri açığa çıkmaz), kutunun etrafında `feather × kısa kenar` kadar bir geçiş payı değişir (`anonymize.core.affected_rect`).
+- `blocks` (yalnızca `mosaic`): verilirse blok boyutu her kutu için uyarlanır (uzun kenarda ≈ `blocks` blok); `strength` yok sayılır. `min_block` en küçük blok boyutu.
+- `impl` (filtreler): `"cv"` OpenCV, `"manual"` NumPy ile elle yazılmış.
+
+| Yöntem | Açıklama | Durum |
+|---|---|---|
+| `mosaic` | Blok ortalaması (elle, vektörel); sabit blok (`strength`) veya yüz başına blok sayısı (`blocks`) | ✅ |
+| `gaussian` | Gauss bulanıklaştırma, `cv` + `manual` | ✅ |
+| `mean` | Ortalama (kutu) filtresi, `cv` + `manual` | ✅ |
+| `median` | Medyan filtresi, `cv` + `manual` | ✅ |
+| Eliptik maske (`shape`), kenar yumuşatma (`feather`) | Tüm yöntemlerde çalışır | ✅ |
+| `motion` | Hareket bulanıklığı; `strength`=uzunluk, `angle`=derece (0 yatay, 90 dikey), `cv` + `manual` | ✅ |
+| `shuffle` | Blok içi piksel karıştırma; `strength`=blok, `seed` | ✅ |
+| `adaptive` | Kutu boyutuna göre şiddet: `strength`=kısa kenara oran (0.2 = %20), `base`=altta yatan yöntem | ✅ |
+
+Notlar:
+- Filtreler yalnızca kutunun kendi pikselleriyle çalışır; kutu dışından piksel sızmaz.
+- `manual` Gauss, OpenCV ile en fazla ±1–2 seviye farklıdır (k≤7 için OpenCV'nin sabit çekirdekleri kullanılır); `manual` median OpenCV ile birebir aynıdır.
+- `manual` median büyük çekirdekte yavaştır (200×200 bölge, k=51: ~3 sn); FPS ölçümü için `impl="cv"` kullanın.
+- `impl="cv"` median, uint8 dışı görüntüde k>5 ise otomatik `manual`'a düşer.
+- Elips köşeleri orijinal kalır. Yüzü tam kapatmak için `expand` ile kutuyu büyütün (örn. 0.2–0.3); mahremiyet ölçümlerinde bu ayarı sabit tutun.
+- `adaptive` örneği: `anonymize(img, boxes, "adaptive", 0.2, base="gaussian", shape="ellipse", feather=0.3, expand=0.2)`. Her kutu orijinal görüntüden ayrı hesaplanır; çakışmada sonraki kutu üste yazılır.
+- `shuffle` bloktaki piksel değerlerini korur ve seed bilinirse geri alınabilir; mahremiyet iddiası için tek başına kullanmayın.
+- `manual` hareket bulanıklığı yavaştır (1080p, 400×400 kutu, k=31: ~1.4 sn); gerçek zamanlı için `impl="cv"`.
+
+## Değerlendirme modülü (`evaluation/`)
+
+```python
+from evaluation import run_sweep, summarize, box_metrics
+
+df = run_sweep([(img, boxes), ...], expand=0.2)   # yöntem x şiddet taraması (DEFAULT_GRID)
+summarize(df)                                      # yöntem/şiddet başına ortalama
+box_metrics(orig, anon, boxes, expand=0.2)         # tek görüntü için metrikler
+```
+
+| Sütun | Anlamı |
+|---|---|
+| `psnr_in`, `ssim_in` | **Kutu içinde** orijinal ile anonimleştirilmiş arasındaki PSNR/SSIM. Düşük = daha çok bilgi kaybı |
+| `ssim_full` | Tüm görüntü SSIM'i (yardımcı) |
+| `leak_px` | Kutu **dışında** değişen piksel sayısı; her zaman 0 olmalı |
+| `ms` | Yalnızca anonimleştirme süresi |
+
+Notlar:
+- SSIM'i yalnızca kutu dışında ölçmek anlamsızdır (dokunulmayan piksel => 1.0); bu yüzden kalite kutu içinde, kutu dışı ise sızıntı kontrolü olarak ölçülür.
+- `expand` ve `feather` değerlerini anonimleştirmede kullandığınızla aynı verin (`box_metrics(..., expand, feather)`; `run_sweep` bunu kendisi yapar), aksi halde `leak_px` > 0 görünür.
+- Değişmemiş kutunun PSNR'ı 100 dB sayılır (ortalamada görünür kalsın diye). Kısa kenarı <3 piksel olan kutu için SSIM `nan`'dır ve ortalamaya girmez.
+- `run_sweep(..., extra_metrics=[f])`: `f(orig, anon, boxes) -> dict` ile yeniden tanıma gibi ek metrikler eklenir.
+
+### Yeniden tanıma saldırısı (`evaluation/reid.py`)
+
+Saldırgan, kimlikleri bilinen **anonimleştirilmemiş** bir galeriye sahip; anonimleştirilmiş yüzü galeriyle eşleştirmeye çalışır. Rank-1 ne kadar düşükse yöntem o kadar korur.
+
+```python
+from evaluation import ReidAttack, load_identity_folder, reid_sweep, safe_threshold, DEFAULT_GRID
+from evaluation import deepface_embedder          # pip install deepface  (veya sface_embedder(onnx_yolu))
+
+samples = load_identity_folder("data/lfw", min_images=2, max_identities=100)   # data/<kimlik>/*.jpg
+attack = ReidAttack(samples, deepface_embedder("ArcFace"))
+df = reid_sweep(attack, DEFAULT_GRID, expand=0.2)   # rank1, rank5, baseline_rank1, relative, chance
+safe_threshold(df, max_relative=0.1)                # yöntem başına "güvenli eşik"
+```
+
+- Galeri = her kimliğin ilk görüntüsü (orijinal), sorgu = kalan görüntüler (anonimleştirilmiş). Kimlik başına ≥2 görüntü gerekir; tek görüntülük kimlikler çeldirici olarak galeride kalır.
+- Sorgu, **orijinal kutu** üzerinden kırpılır (`expand` kırpmayı değiştirmez).
+- Gömme modeli takılabilir: `f(yüz_BGR_uint8) -> vektör`. `pixel_embedder()` yalnızca test içindir, gerçek yüz tanıma modeli değildir (Gauss ve hareket bulanıklığına karşı bunu "korumasız" gösterir). Gerçek sonuçlar için DeepFace/ArcFace veya SFace kullanın.
+- Eşit skorlar rastgele sıralanmış varsayılır (şansı şişirmez). Gömme hata verirse veya sonlu değilse sorgu başarısız sayılır; `n_failed` sütununu raporlayın.
+- `relative = rank1 / baseline_rank1`. Taban çizgisi şansın ≤2 katıysa `relative` NaN olur ve uyarı verilir.
+- `safe_threshold`: relative ≤ eşik olan ve ondan büyük **tüm** şiddetlerde de sağlanan en küçük şiddet; bulunamazsa NaN.
+- Veri setinde aynı görüntünün hem galeride hem sorguda bulunmadığından (kopya dosya) emin olun, aksi halde baseline yapay yükselir.
+
+## Tespit ve video (`detection/`, `run_video.py`)
+
+Yusuf'un modülü: Haar ve YuNet yüz tespiti, takip, video/webcam akışı, tespit metrikleri (`evaluation/detection_metrics.py`). Modeller `models/` altında, `python scripts/download_models.py` ile yeniden indirilir.
+
+- **Kutu genişletme tek yerde:** `detection.boxes.prepare_boxes` kutuları %20 genişletir (`VideoAnonymizer(expand=0.2)`). Bu yüzden `anonymize(...)` çağrısında `expand` verilmez (varsayılan 0); ikisi birlikte verilirse kutu iki kez büyür.
+- `run_video.py`: `--blocks` yalnızca `mosaic` yöntemine iletilir; `--shape` ve `--feather` tüm yöntemlerde çalışır (`--method gaussian --strength 15` gibi).
+- Model dosyaları yolu `Masaüstü` gibi ASCII dışı karakter içerse bile yüklenir (`detection/paths.py`; OpenCV Windows'ta bu yolları okuyamaz).
+
+## Deneyler ve grafikler (`scripts/run_experiments.py`, `evaluation/plots.py`)
+
+```
+python scripts/run_experiments.py --demo --quick                       # sentetik veriyle boru hattını dene
+python scripts/run_experiments.py --data data/lfw --embedder sface --sface-model models/face_recognition_sface_2021dec.onnx \
+       --expand 0.2 --shape ellipse --feather 0.15                     # gerçek ölçüm
+```
+
+`--out` (varsayılan `results/experiments/`) içine yazılanlar:
+
+| Dosya | İçerik |
+|---|---|
+| `quality.csv`, `quality_summary.csv` | Görüntü başına / ortalama PSNR, SSIM (kutu içi), süre, `leak_px` (0 olmak zorunda; betik değilse durur) |
+| `reid.csv` | Yeniden tanıma: rank-1/5, taban çizgisi, `relative`, `n_failed` |
+| `safe_threshold.csv` | Yöntem başına güvenli eşik (`--max-relative`, varsayılan 0.1) |
+| `curves_rank1.png`, `curves_ssim.png` | Şiddete göre eğriler (yöntem başına panel; blok ve çekirdek boyutları aynı eksende karıştırılmaz) |
+| `tradeoff.png` | Gizlilik–kalite dengesi: x = kutu içi SSIM, y = rank-1 (sağ-alt en iyi) |
+| `grid.png` | Görsel örnek ızgarası (satır = yöntem, sütun = şiddet) |
+| `results.md` | Tüm tabloların ve grafiklerin tek sayfa özeti |
+
+- `--expand`, tespit modülündekiyle (`VideoAnonymizer(expand=0.2)`) aynı olmalı.
+- `--demo`/`pixel` embedder sonuçları gerçek bir yüz tanıma modelini temsil etmez; `results.md` bunu belirtir.
+- SFace modeli: [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (`face_recognition_sface_2021dec.onnx`).
+- Grafik renkleri yönteme sabit bağlıdır (mosaic mavi, gaussian turuncu, ...), doğrulanmış bir paletten gelir; renk körlüğü için her yöntemin kendi işareti ve doğrudan etiketi vardır.

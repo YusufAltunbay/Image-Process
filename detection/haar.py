@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from .base import Box, Detector
+from .paths import cv_safe_path
 
 DEFAULT_MODEL = Path(__file__).resolve().parent.parent / "models" / "haarcascade_frontalface_default.xml"
 
@@ -26,7 +27,7 @@ class HaarFaceDetector(Detector):
         model_path = Path(model_path)
         if not model_path.exists():
             raise FileNotFoundError(f"Haar modeli bulunamadı: {model_path}. scripts/download_models.py çalıştırın.")
-        self.cascade = cv2.CascadeClassifier(str(model_path))
+        self.cascade = cv2.CascadeClassifier(cv_safe_path(model_path))
         self.scale_factor = scale_factor
         self.min_neighbors = min_neighbors
         self.min_size = min_size
