@@ -7,16 +7,25 @@ def mosaic_region(region: np.ndarray, block_size: int = 16) -> np.ndarray:
 
     Elle yazılmıştır (OpenCV resize kullanılmaz). Kenarda kalan eksik bloklar
     kendi boyutlarında ortalanır.
+
+    Vektörel uygulama: np.add.reduceat ile önce satır, sonra sütun blokları
+    toplanır, eleman sayısına bölünür ve np.repeat ile blok boyutuna açılır.
+    Python döngüsü yoktur.
     """
     if block_size < 1:
         raise ValueError("block_size >= 1 olmalı")
-    out = region.copy()
     h, w = region.shape[:2]
-    for y in range(0, h, block_size):
-        for x in range(0, w, block_size):
-            block = region[y:y + block_size, x:x + block_size]
-            out[y:y + block_size, x:x + block_size] = block.mean(axis=(0, 1)).astype(region.dtype)
-    return out
+    if h == 0 or w == 0:
+        return region.copy()
+    ys, xs = np.arange(0, h, block_size), np.arange(0, w, block_size)
+    sums = np.add.reduceat(np.add.reduceat(region.astype(np.float64), ys, axis=0), xs, axis=1)
+    rh = np.diff(np.append(ys, h))  # her blok satırının yüksekliği (kenar blokları kısa olabilir)
+    rw = np.diff(np.append(xs, w))
+    counts = np.outer(rh, rw)
+    if region.ndim == 3:
+        counts = counts[..., None]
+    means = (sums / counts).astype(region.dtype)
+    return np.repeat(np.repeat(means, rh, axis=0), rw, axis=1)
 
 
 def mosaic(img: np.ndarray, boxes, block_size: int = 16, expand: float = 0.0) -> np.ndarray:
