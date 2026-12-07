@@ -1,0 +1,45 @@
+"""YuNet (CNN tabanlı) yüz tespiti — cv2.FaceDetectorYN.
+
+Haar'a göre yan profil, küçük ve kısmen kapalı yüzlerde çok daha başarılıdır.
+Model: models/face_detection_yunet_2023mar.onnx (scripts/download_models.py).
+"""
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from .base import Box, Detector
+
+DEFAULT_MODEL = Path(__file__).resolve().parent.parent / "models" / "face_detection_yunet_2023mar.onnx"
+
+
+class YuNetFaceDetector(Detector):
+    name = "yunet"
+
+    def __init__(self, model_path: str | Path = DEFAULT_MODEL, score_threshold: float = 0.6,
+                 nms_threshold: float = 0.3, top_k: int = 5000):
+        model_path = Path(model_path)
+        if not model_path.exists():
+            raise FileNotFoundError(f"YuNet modeli bulunamadı: {model_path}. scripts/download_models.py çalıştırın.")
+        self.net = cv2.FaceDetectorYN.create(str(model_path), "", (320, 320),
+                                             score_threshold, nms_threshold, top_k)
+        self._size = None
+
+    def detect(self, img: np.ndarray) -> list[Box]:
+        if img.ndim == 2:
+            img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+        h, w = img.shape[:2]
+        if self._size != (w, h):  # giriş boyutu değişince ağı güncelle
+            self.net.setInputSize((w, h))
+            self._size = (w, h)
+        _, faces = self.net.detect(img)
+        if faces is None:
+            return []
+        boxes = []
+        for f in faces:
+            x, y, bw, bh = (int(round(v)) for v in f[:4])
+            x, y = max(0, x), max(0, y)
+            bw, bh = min(bw, w - x), min(bh, h - y)
+            if bw > 0 and bh > 0:
+                boxes.append((x, y, bw, bh))
+        return boxes
