@@ -1,9 +1,4 @@
 __pycache__/
 *.pyc
 .venv/
-data/*
-results/*
-!data/.gitkeep
-!results/.gitkeep
-models/
 .pytest_cache/
