@@ -66,7 +66,11 @@ with st.sidebar:
         st.caption("Elips köşeleri orijinal kalır; tam kapatmak için kutu genişletmeyi artırın.")
 
     st.subheader("Tespit")
-    det_name = st.selectbox("Yüz tespitçisi", ["yunet", "haar"], help="YuNet yan profil ve küçük yüzlerde daha başarılıdır.")
+    DETECTORS = {"yunet": "Yüz (YuNet)", "yunet+plate": "Yüz + plaka", "plate": "Yalnızca plaka",
+                 "plate-classic": "Yalnızca plaka (klasik yöntem)", "haar": "Yüz (Haar)"}
+    det_name = st.selectbox("Tespitçi", list(DETECTORS), format_func=DETECTORS.get,
+                            help="YuNet yan profil ve küçük yüzlerde daha başarılıdır. Plaka: eğitilmiş YOLOv9 modeli. "
+                                 "Klasik yöntem model kullanmaz ama gerçek fotoğraflarda çok daha zayıftır.")
 
 st.title("🛡️ Görüntülerde mahremiyet koruma")
 # Sekme yerine seçim düğmesi: bölüm değişince Streamlit betiği yeniden çalıştırır, canlı kamera döngüsü durur
