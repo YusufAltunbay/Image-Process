@@ -120,13 +120,14 @@ def sface_aligned_embedder(sface_path, yunet_path, score_threshold=0.45):
 
     def landmarks(ref, box):
         key = (id(ref), tuple(box))
-        if key not in cache:
+        # Değerle birlikte ref'in kendisi saklanır: nesne canlı kaldığı için id() başka bir diziye geçmez.
+        if key not in cache or cache[key][0] is not ref:
             h, w = ref.shape[:2]
             det.setInputSize((w, h))
             _, faces = det.detect(ref)
             best = None if faces is None else max(faces, key=lambda r: _iou(r[:4], box))
-            cache[key] = best if best is not None and _iou(best[:4], box) > 0.3 else None
-        return cache[key]
+            cache[key] = (ref, best if best is not None and _iou(best[:4], box) > 0.3 else None)
+        return cache[key][1]
 
     def embed(img, box, ref):
         f = landmarks(ref, box)
@@ -170,6 +171,7 @@ class ReidAttack:
         if not self.probes:
             raise ValueError("Her kimlik için ilk görüntü galeriye gider; sorgu için en az bir kimlikte ≥2 görüntü gerekir")
         self.ids = list(first)
+        self._index = {ident: i for i, ident in enumerate(self.ids)}
         self.gallery = np.stack([_unit(self._embed(img, box, img)) for img, box in first.values()])
 
     def _embed(self, img, box, ref):
@@ -198,7 +200,7 @@ class ReidAttack:
                 hits1.append(0.0); hits5.append(0.0)   # tanıyamadı = saldırı başarısız
                 continue
             sims = self.gallery @ e
-            t = self.ids.index(ident)
+            t = self._index[ident]
             hits1.append(_topk_prob(sims, t, 1))
             hits5.append(_topk_prob(sims, t, 5))
         return {"rank1": float(np.mean(hits1)), "rank5": float(np.mean(hits5)),

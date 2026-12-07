@@ -1,6 +1,7 @@
 """Önce/sonra karşılaştırma kaydırıcısı: tamamen tarayıcıda (JS) çalışır, sürüklerken anında güncellenir
 (Streamlit'in st.slider'ı yalnızca bırakınca yeniden çalıştırır). st.html(..., unsafe_allow_javascript=True) ile gösterilir."""
 import base64
+import html
 import itertools
 import uuid
 
@@ -24,6 +25,7 @@ def compare_html(before, after, max_width=1600, pos=50, left_label="Sansürsüz"
     Konum sayfa yeniden çizilse de (window.__cmpPos) korunur."""
     if before.shape[:2] != after.shape[:2]:
         raise ValueError("önce/sonra görüntüleri aynı boyutta olmalı")
+    left_label, right_label = html.escape(left_label), html.escape(right_label)
     uid = f"cmp{next(_COUNTER)}_{uuid.uuid4().hex[:8]}"
     b, a = _jpeg_b64(before, max_width), _jpeg_b64(after, max_width)
     pos = max(0, min(100, int(pos)))

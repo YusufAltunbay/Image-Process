@@ -1,8 +1,12 @@
-opencv-python
+# opencv: Haar (CascadeClassifier) OpenCV 5.x'te yok -> <5; YuNet/SFace en az 4.5.4 ister
+# NOT: aynı ortamda opencv-python ve opencv-python-headless birlikte kurulmamalı (ikisi de `cv2` modülünü yazar)
+opencv-python>=4.5.4,<5
 numpy
 scikit-image
 pandas
 matplotlib
-streamlit
+# app.py: st.html(unsafe_allow_javascript=True), width="stretch", st.toggle -> yeni Streamlit gerekir
+streamlit>=1.58
 pytest
 # Gerçek yeniden tanıma ölçümü için (isteğe bağlı, ağır): deepface
+# Test edilen sürümler: opencv 4.13, numpy 2.4, scikit-image 0.26, pandas 2.3, matplotlib 3.11, streamlit 1.58

@@ -123,7 +123,6 @@ def plot_tradeoff(df, x, y, xlabel, ylabel, title, path=None, hline=None, hline_
 def plot_grid(img, box, grid, path=None, margin=0.5, **kwargs):
     """Görsel örnek ızgarası: satır = yöntem, sütun = şiddet. grid: {yöntem: [şiddetler]} (sütun sayısı en uzun listeye göre).
     Orijinal ilk sütundur. kwargs (expand, shape, feather, ...) anonymize'a iletilir."""
-    H, W = img.shape[:2]
     x, y, w, h = box
     cx1, cy1, cx2, cy2 = clip_box((x, y, w, h), img.shape, margin)
     methods = [m for m in METHOD_ORDER if m in grid] + [m for m in grid if m not in METHOD_ORDER]

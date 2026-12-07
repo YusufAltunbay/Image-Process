@@ -8,11 +8,11 @@ import cv2
 import numpy as np
 
 from anonymize import METHODS, anonymize
+from anonymize.params import FILTERS, call_args  # noqa: F401 (yeniden dışa aktarım)
 from detection.boxes import prepare_boxes
 from detection.video import VideoAnonymizer, process_video
 from evaluation.metrics import box_metrics
 
-FILTERS = ("gaussian", "mean", "median")
 BASES = ("mosaic", "gaussian", "mean", "median", "motion", "shuffle")
 
 
@@ -76,27 +76,6 @@ def final_boxes(raw_boxes, shape_hw, expand):
     return prepare_boxes(clean_boxes(raw_boxes, shape_hw), w, h, expand)
 
 
-def call_args(method, strength, shape="rect", feather=0.0, impl="cv", blocks=None, angle=0.0, seed=0,
-              base="gaussian"):
-    """Seçili yönteme uygun (strength, kwargs) üretir; yöntemin tanımadığı parametreyi iletmez."""
-    kw = {"shape": shape, "feather": float(feather)}
-    target = base if method == "adaptive" else method
-    if target in FILTERS or target == "motion":
-        kw["impl"] = impl
-    if target == "motion":
-        kw["angle"] = float(angle)
-    if target == "shuffle":
-        kw["seed"] = int(seed)
-    if method == "mosaic" and blocks:
-        kw["blocks"] = int(blocks)
-    if method == "adaptive":
-        kw["base"] = base
-        return float(strength), kw
-    if method in ("mosaic", "shuffle", *FILTERS, "motion"):
-        strength = int(strength)
-    return strength, kw
-
-
 def run(img, boxes, method, strength, **opts):
     """Anonimleştirir ve ölçer. boxes: final_boxes çıktısı (zaten genişletilmiş).
     Döner: {"out", "ms", "psnr_in", "ssim_in", "ssim_full", "leak_px"}."""
@@ -104,7 +83,7 @@ def run(img, boxes, method, strength, **opts):
     t0 = time.perf_counter()
     out = anonymize(img, boxes, method, s, **kw)
     ms = (time.perf_counter() - t0) * 1000
-    m = box_metrics(img, out, boxes, 0.0, kw["feather"], full_ssim=False) if boxes else \
+    m = box_metrics(img, out, boxes, 0.0, kw["feather"], full_ssim=False, shape=kw["shape"]) if boxes else \
         {"psnr_in": float("nan"), "ssim_in": float("nan"), "ssim_full": float("nan"), "leak_px": 0}
     return {"out": out, "ms": ms, **m}
 

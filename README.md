@@ -45,9 +45,9 @@ Notlar:
 - `manual` Gauss, OpenCV ile en fazla ±1–2 seviye farklıdır (k≤7 için OpenCV'nin sabit çekirdekleri kullanılır); `manual` median OpenCV ile birebir aynıdır.
 - `manual` median büyük çekirdekte yavaştır (200×200 bölge, k=51: ~3 sn); FPS ölçümü için `impl="cv"` kullanın.
 - `impl="cv"` median, uint8 dışı görüntüde k>5 ise otomatik `manual`'a düşer.
-- Elips köşeleri orijinal kalır. Yüzü tam kapatmak için `expand` ile kutuyu büyütün (örn. 0.2–0.3); mahremiyet ölçümlerinde bu ayarı sabit tutun.
+- Elips köşeleri orijinal kalır. Kutular sırayla uygulanır ve **çakışan kutularda hiçbir kutu öncekinin anonimleştirdiği pikselleri orijinale döndürmez** (`adaptive` dahil). Yüzü tam kapatmak için `expand` ile kutuyu büyütün (örn. 0.2–0.3); mahremiyet ölçümlerinde bu ayarı sabit tutun.
 - `adaptive` örneği: `anonymize(img, boxes, "adaptive", 0.2, base="gaussian", shape="ellipse", feather=0.3, expand=0.2)`. Her kutu orijinal görüntüden ayrı hesaplanır; çakışmada sonraki kutu üste yazılır.
-- `shuffle` bloktaki piksel değerlerini korur ve seed bilinirse geri alınabilir; mahremiyet iddiası için tek başına kullanmayın.
+- `shuffle` vektörel çalışır; aynı `seed` aynı sonucu verir ama sürümler arasında aynı permütasyon garanti edilmez. Bloktaki piksel değerlerini korur ve seed bilinirse geri alınabilir; mahremiyet iddiası için tek başına kullanmayın.
 - `manual` hareket bulanıklığı yavaştır (1080p, 400×400 kutu, k=31: ~1.4 sn); gerçek zamanlı için `impl="cv"`.
 
 ## Değerlendirme modülü (`evaluation/`)
@@ -144,3 +144,9 @@ streamlit run app.py
 - Kutu genişletme yalnızca arayüzdeki ayarla uygulanır (tespit kutularına); anonimleştirme çağrısına ayrıca verilmez.
 - Yüz görüntüleri işlendiği için `.streamlit/config.toml` sunucuyu yalnızca `localhost`'ta dinletir ve kullanım istatistiğini kapatır.
 - Elle (NumPy) median/adaptive büyük görüntüde yavaştır (12 MP'de onlarca saniye); günlük kullanımda OpenCV gerçeklemesini seçin.
+
+### Bilinen sınırlamalar
+- `shape="ellipse"` iken `box_metrics(..., shape="ellipse")` kaliteyi yalnızca elips içinde ölçer (köşeler dokunulmadığı için dikdörtgen ölçüm yapay yüksek çıkar); `run_sweep` ve arayüz bunu kendisi iletir.
+- OpenCV 4.13'te `cv2.GaussianBlur`, çok küçük bölgelerde (yükseklik ≲ 20 px, 5×5 çekirdek) çok iş parçacıklı çalışırken bit düzeyinde belirleyici değildir (aynı girdi 13 seviyeye kadar farklı çıktı verebilir; `cv2.setNumThreads(1)` ile kaybolur). Gerçek yüz kutularını etkilemez; tam yeniden üretilebilirlik gerekiyorsa `impl="manual"` kullanın.
+- `adaptive` her kutuda görüntü kopyası alır; çok sayıda kutu ve çok büyük görüntüde (düzinelerce kutu, onlarca MP) yavaşlayabilir.
+- `run_video.py` artık `--strength` (ondalık), `--base`, `--angle`, `--seed`, `--impl` ve `--expand` seçeneklerini destekler (örn. `--method adaptive --strength 0.2 --base mosaic`).
