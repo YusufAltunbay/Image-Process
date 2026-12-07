@@ -28,8 +28,25 @@ def mosaic_region(region: np.ndarray, block_size: int = 16) -> np.ndarray:
     return np.repeat(np.repeat(means, rh, axis=0), rw, axis=1)
 
 
-def mosaic(img: np.ndarray, boxes, block_size: int = 16, expand: float = 0.0) -> np.ndarray:
-    """Görüntüdeki kutuları (x, y, w, h) mozaikler. expand: kutuyu oransal genişletir (0.2 = %20)."""
+def adaptive_block_size(w: int, h: int, blocks: int, min_block: int = 2) -> int:
+    """Yüzün uzun kenarı boyunca yaklaşık `blocks` adet blok olacak şekilde blok boyutu.
+
+    Sabit blok boyutu büyük yüzleri zayıf, küçük yüzleri gereğinden güçlü gizler.
+    Blok SAYISI sabitlenince her yüz aynı düzeyde bilgi kaybına uğrar.
+    """
+    if blocks < 1:
+        raise ValueError("blocks >= 1 olmalı")
+    return max(min_block, -(-max(w, h) // blocks))  # tavan bölme
+
+
+def mosaic(img: np.ndarray, boxes, block_size: int = 16, expand: float = 0.0,
+           blocks: int | None = None, min_block: int = 2) -> np.ndarray:
+    """Görüntüdeki kutuları (x, y, w, h) mozaikler.
+
+    expand: kutuyu oransal genişletir (0.2 = %20).
+    blocks: verilirse blok boyutu her yüz için uyarlanır (uzun kenarda ~blocks blok);
+            verilmezse sabit `block_size` kullanılır.
+    """
     out = img.copy()
     H, W = img.shape[:2]
     for (x, y, w, h) in boxes:
@@ -37,5 +54,6 @@ def mosaic(img: np.ndarray, boxes, block_size: int = 16, expand: float = 0.0) ->
         x1, y1 = max(0, x - dx), max(0, y - dy)
         x2, y2 = min(W, x + w + dx), min(H, y + h + dy)
         if x2 > x1 and y2 > y1:
-            out[y1:y2, x1:x2] = mosaic_region(img[y1:y2, x1:x2], block_size)
+            b = adaptive_block_size(x2 - x1, y2 - y1, blocks, min_block) if blocks else block_size
+            out[y1:y2, x1:x2] = mosaic_region(img[y1:y2, x1:x2], b)
     return out
