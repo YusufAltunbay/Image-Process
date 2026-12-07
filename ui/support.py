@@ -117,15 +117,6 @@ def draw_boxes(img, boxes, color=(60, 200, 60)):
     return out
 
 
-def split_view(before, after, pos: float):
-    """Soldan pos (0–1) oranında orijinal, kalanı anonim; bölme çizgisi çizilir."""
-    h, w = before.shape[:2]
-    x = int(round(np.clip(pos, 0, 1) * w))
-    comp = np.concatenate([before[:, :x], after[:, x:]], axis=1)
-    cv2.line(comp, (x, 0), (x, h - 1), (255, 255, 255), max(2, w // 400))
-    return comp
-
-
 def anonymize_video(src, dst, detector, method, strength, detect_every=5, expand=0.2, tracker="template", **opts):
     """Videoyu işleyip dst'ye yazar. tracker: 'template' | 'mil' | 'yok'. İstatistik döner (frames, fps, ...).
     Kutu genişletme VideoAnonymizer'da yapılır (anonymize'a expand verilmez)."""
@@ -149,3 +140,32 @@ def reencode_h264(src, dst) -> bool:
     except (subprocess.SubprocessError, OSError):
         return False
     return True
+
+
+def parse_camera_source(text):
+    """'0' -> 0 (kamera indeksi); başka bir şey (dosya yolu, rtsp:// URL) olduğu gibi döner."""
+    t = str(text).strip()
+    return int(t) if t.isdigit() else t
+
+
+def camera_frames(source=0, mirror=False, max_width=960, max_frames=None):
+    """Kameradan (veya video dosyasından/URL'den) kare üreten üreteç. Bitince/kapatılınca kamerayı bırakır.
+    max_width'ten geniş kareler orantılı küçültülür (canlı işleme hızı için). Açılamazsa OSError."""
+    cap = cv2.VideoCapture(source)
+    if not cap.isOpened():
+        cap.release()
+        raise OSError(f"Kamera/video açılamadı: {source}")
+    try:
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # gecikmeyi azalt
+        n = 0
+        while max_frames is None or n < max_frames:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            h, w = frame.shape[:2]
+            if max_width and w > max_width:
+                frame = cv2.resize(frame, (max_width, round(h * max_width / w)), interpolation=cv2.INTER_AREA)
+            yield cv2.flip(frame, 1) if mirror else frame
+            n += 1
+    finally:
+        cap.release()
