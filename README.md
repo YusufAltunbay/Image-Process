@@ -48,3 +48,26 @@ Notlar:
 - `adaptive` örneği: `anonymize(img, boxes, "adaptive", 0.2, base="gaussian", shape="ellipse", feather=0.3, expand=0.2)`. Her kutu orijinal görüntüden ayrı hesaplanır; çakışmada sonraki kutu üste yazılır.
 - `shuffle` bloktaki piksel değerlerini korur ve seed bilinirse geri alınabilir; mahremiyet iddiası için tek başına kullanmayın.
 - `manual` hareket bulanıklığı yavaştır (1080p, 400×400 kutu, k=31: ~1.4 sn); gerçek zamanlı için `impl="cv"`.
+
+## Değerlendirme modülü (`evaluation/`)
+
+```python
+from evaluation import run_sweep, summarize, box_metrics
+
+df = run_sweep([(img, boxes), ...], expand=0.2)   # yöntem x şiddet taraması (DEFAULT_GRID)
+summarize(df)                                      # yöntem/şiddet başına ortalama
+box_metrics(orig, anon, boxes, expand=0.2)         # tek görüntü için metrikler
+```
+
+| Sütun | Anlamı |
+|---|---|
+| `psnr_in`, `ssim_in` | **Kutu içinde** orijinal ile anonimleştirilmiş arasındaki PSNR/SSIM. Düşük = daha çok bilgi kaybı |
+| `ssim_full` | Tüm görüntü SSIM'i (yardımcı) |
+| `leak_px` | Kutu **dışında** değişen piksel sayısı; her zaman 0 olmalı |
+| `ms` | Yalnızca anonimleştirme süresi |
+
+Notlar:
+- SSIM'i yalnızca kutu dışında ölçmek anlamsızdır (dokunulmayan piksel => 1.0); bu yüzden kalite kutu içinde, kutu dışı ise sızıntı kontrolü olarak ölçülür.
+- `expand` değerini anonimleştirmede kullandığınızla aynı verin, aksi halde `leak_px` > 0 görünür.
+- Değişmemiş kutunun PSNR'ı 100 dB sayılır (ortalamada görünür kalsın diye). Kısa kenarı <3 piksel olan kutu için SSIM `nan`'dır ve ortalamaya girmez.
+- `run_sweep(..., extra_metrics=[f])`: `f(orig, anon, boxes) -> dict` ile yeniden tanıma gibi ek metrikler eklenir.
