@@ -69,3 +69,17 @@ def test_face_and_plate_together():
     boxes = get_detector("yunet+plate").detect(img)
     assert any(iou(b, gt) > 0.4 for b in boxes)
     assert any(200 < b[0] + b[2] / 2 < 360 and 180 < b[1] + b[3] / 2 < 400 for b in boxes)  # yüz
+
+
+@pytest.mark.parametrize("name", ["Turkisches_Autokennzeichen_von_Erzurum_.jpg", "Fiat_Palio_in_Pendik_2026.jpg",
+                                  "1962_Impala_in_Turkish_wedding.jpg"])
+def test_real_plates(name):
+    """Gerçek fotoğraflar (Wikimedia Commons): yakın çekim, eğik ve iki satırlı plaka."""
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent / "data" / "plates"
+    img = cv2.imread(str(root / name))
+    gt = tuple(json.loads((root / "labels.json").read_text(encoding="utf-8"))[name][0])
+    boxes = PlateDetector().detect(img)
+    cx, cy = gt[0] + gt[2] / 2, gt[1] + gt[3] / 2
+    assert any(b[0] <= cx <= b[0] + b[2] and b[1] <= cy <= b[1] + b[3] for b in boxes), boxes
