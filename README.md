@@ -35,7 +35,9 @@ out = anonymize(img, boxes, method="gaussian", strength=15, expand=0.2, impl="ma
 | `mean` | Ortalama (kutu) filtresi, `cv` + `manual` | ✅ |
 | `median` | Medyan filtresi, `cv` + `manual` | ✅ |
 | Eliptik maske (`shape`), kenar yumuşatma (`feather`) | Tüm yöntemlerde çalışır | ✅ |
-| Uyarlanabilir şiddet, hareket bulanıklığı, piksel karıştırma | | ⏳ |
+| `motion` | Hareket bulanıklığı; `strength`=uzunluk, `angle`=derece (0 yatay, 90 dikey), `cv` + `manual` | ✅ |
+| `shuffle` | Blok içi piksel karıştırma; `strength`=blok, `seed` | ✅ |
+| `adaptive` | Kutu boyutuna göre şiddet: `strength`=kısa kenara oran (0.2 = %20), `base`=altta yatan yöntem | ✅ |
 
 Notlar:
 - Filtreler yalnızca kutunun kendi pikselleriyle çalışır; kutu dışından piksel sızmaz.
@@ -43,3 +45,6 @@ Notlar:
 - `manual` median büyük çekirdekte yavaştır (200×200 bölge, k=51: ~3 sn); FPS ölçümü için `impl="cv"` kullanın.
 - `impl="cv"` median, uint8 dışı görüntüde k>5 ise otomatik `manual`'a düşer.
 - Elips köşeleri ve yumuşatılmış kenar pikselleri orijinali kısmen korur. Yüzü tam kapatmak için `expand` ile kutuyu büyütün (örn. 0.2–0.3); mahremiyet ölçümlerinde bu ayarı sabit tutun.
+- `adaptive` örneği: `anonymize(img, boxes, "adaptive", 0.2, base="gaussian", shape="ellipse", feather=0.3, expand=0.2)`. Her kutu orijinal görüntüden ayrı hesaplanır; çakışmada sonraki kutu üste yazılır.
+- `shuffle` bloktaki piksel değerlerini korur ve seed bilinirse geri alınabilir; mahremiyet iddiası için tek başına kullanmayın.
+- `manual` hareket bulanıklığı yavaştır (1080p, 400×400 kutu, k=31: ~1.4 sn); gerçek zamanlı için `impl="cv"`.

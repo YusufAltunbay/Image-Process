@@ -1,11 +1,17 @@
+from .adaptive import adaptive
 from .filters import gaussian, mean, median
 from .mosaic import mosaic, mosaic_region
+from .motion import motion
+from .shuffle import shuffle
 
 METHODS = {
     "mosaic": mosaic,
     "gaussian": gaussian,
     "mean": mean,
     "median": median,
+    "motion": motion,
+    "shuffle": shuffle,
+    "adaptive": adaptive,
 }
 
 
