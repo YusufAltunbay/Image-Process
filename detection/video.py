@@ -78,26 +78,40 @@ def read_frames(source) -> Iterator[np.ndarray]:
 
 
 def process_video(source, output: str | None, anonymizer: VideoAnonymizer, show: bool = False) -> dict:
-    """Videoyu işler, isteğe bağlı olarak kaydeder/gösterir. İstatistik döner (kare sayısı, FPS)."""
+    """Videoyu işler, isteğe bağlı olarak kaydeder/gösterir. İstatistik döner (kare sayısı, FPS).
+
+    Kaynak (özellikle webcam/RTSP) yalnızca BİR kez açılır; FPS ve kareler aynı oturumdan okunur."""
     cap = cv2.VideoCapture(source)
+    if not cap.isOpened():
+        cap.release()
+        raise IOError(f"Video açılamadı: {source}")
     fps_in = cap.get(cv2.CAP_PROP_FPS) or 25
-    cap.release()
     writer = None
     n, t0 = 0, time.perf_counter()
-    for out in anonymizer.run(read_frames(source)):
-        if output and writer is None:
-            h, w = out.shape[:2]
-            writer = cv2.VideoWriter(output, cv2.VideoWriter_fourcc(*"mp4v"), fps_in, (w, h))
+    try:
+        def frames():
+            while True:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                yield frame
+
+        for out in anonymizer.run(frames()):
+            if output and writer is None:
+                h, w = out.shape[:2]
+                writer = cv2.VideoWriter(output, cv2.VideoWriter_fourcc(*"mp4v"), fps_in, (w, h))
+            if writer:
+                writer.write(out)
+            if show:
+                cv2.imshow("Anonim", out)
+                if cv2.waitKey(1) & 0xFF == ord("q"):
+                    break
+            n += 1
+    finally:
+        cap.release()
         if writer:
-            writer.write(out)
+            writer.release()
         if show:
-            cv2.imshow("Anonim", out)
-            if cv2.waitKey(1) & 0xFF == ord("q"):
-                break
-        n += 1
-    if writer:
-        writer.release()
-    if show:
-        cv2.destroyAllWindows()
+            cv2.destroyAllWindows()
     elapsed = time.perf_counter() - t0
     return {"frames": n, "seconds": elapsed, "fps": n / elapsed if elapsed > 0 else 0.0}

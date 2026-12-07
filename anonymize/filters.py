@@ -67,7 +67,6 @@ def convolve_separable(region: np.ndarray, kernel_1d: np.ndarray) -> np.ndarray:
     """Ayrılabilir 2B konvolüsyon (satır sonra sütun), elle yazılmış. float64 döner."""
     p = len(kernel_1d) // 2
     a = _pad(region.astype(np.float64), p, "reflect101")
-    h, w = region.shape[:2]
     # Yatay geçiş
     win = sliding_window_view(a, len(kernel_1d), axis=1)  # (H+2p, W, [C,] k)
     a = win @ kernel_1d
@@ -115,8 +114,9 @@ def mean_cv(region, k):
 
 def median_cv(region, k):
     k = odd_kernel(k)
-    if region.dtype != np.uint8 and k > 5:
-        return median_manual(region, k)  # cv2.medianBlur k>5 için yalnızca uint8 destekler
+    # cv2.medianBlur: k<=5 için uint8/uint16/float32, k>5 için yalnızca uint8 destekler; gerisi manuel.
+    if region.dtype not in (np.uint8, np.uint16, np.float32) or (k > 5 and region.dtype != np.uint8):
+        return median_manual(region, k)
     return cv2.medianBlur(region, k)
 
 

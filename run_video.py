@@ -8,7 +8,8 @@
 """
 import argparse
 
-from anonymize import anonymize
+from anonymize import METHODS, anonymize
+from anonymize.params import call_args
 from detection import get_detector
 from detection.video import VideoAnonymizer, process_video
 
@@ -20,14 +21,22 @@ def main():
     p.add_argument("--detector", default="yunet", choices=["yunet", "haar", "plate", "plate-classic", "yunet+plate", "yunet+plate-classic"],
                    help="yunet+plate: yüzler ve plakalar birlikte")
     p.add_argument("--score-threshold", type=float, default=0.45, help="YuNet güven eşiği")
-    p.add_argument("--method", default="mosaic")
-    p.add_argument("--strength", type=int, default=16,
-                   help="Sabit blok boyutu (piksel); yalnızca --blocks 0 iken kullanılır")
+    p.add_argument("--method", default="mosaic", choices=sorted(METHODS))
+    p.add_argument("--strength", type=float, default=None,
+                   help="Mozaik/karıştırma: blok boyutu (px); filtreler/hareket: çekirdek/uzunluk (px); "
+                        "adaptive: kutunun kısa kenarına oran (0.05-0.6). Varsayılan: 16 (adaptive için 0.2). "
+                        "Mozaikte yalnızca --blocks 0 iken kullanılır")
     p.add_argument("--blocks", type=int, default=8,
                    help="Yüzün uzun kenarındaki blok sayısı (uyarlanabilir). 0 = sabit --strength")
     p.add_argument("--shape", default="ellipse", choices=["ellipse", "rect"])
     p.add_argument("--feather", type=float, default=0.15,
                    help="Dışa doğru kenar yumuşatma (kutu kenarına oran). 0 = kapalı")
+    p.add_argument("--expand", type=float, default=0.2, help="tespit kutusunu oransal büyütme (0.2 = %%20)")
+    p.add_argument("--base", default="gaussian", choices=["mosaic", "gaussian", "mean", "median", "motion", "shuffle"],
+                   help="--method adaptive iken altta yatan yöntem")
+    p.add_argument("--impl", default="cv", choices=["cv", "manual"], help="filtre/hareket gerçeklemesi")
+    p.add_argument("--angle", type=float, default=0.0, help="hareket bulanıklığı açısı (derece)")
+    p.add_argument("--seed", type=int, default=0, help="piksel karıştırma tohumu")
     p.add_argument("--detect-every", type=int, default=5)
     p.add_argument("--tracker", default="template", choices=["template", "mil", "csrt", "kcf"])
     p.add_argument("--no-tracker", action="store_true")
@@ -39,14 +48,20 @@ def main():
         a.show = True  # çıktı dosyası yoksa sonucu en azından ekranda göster
     if a.show:
         print("Pencere açılıyor... Çıkmak için pencere seçiliyken 'q' tuşuna basın.")
-    method_kwargs = {"shape": a.shape, "feather": a.feather}
-    if a.method == "mosaic":  # blocks yalnızca mozaik içindir
-        method_kwargs["blocks"] = a.blocks or None
+    strength = a.strength if a.strength is not None else (0.2 if a.method == "adaptive" else 16)
+    if a.method == "adaptive" and not 0 < strength <= 1:
+        p.error("--method adaptive için --strength kutunun kısa kenarına orandır (örn. 0.2)")
+    s_arg, method_kwargs = call_args(a.method, strength, shape=a.shape, feather=a.feather, impl=a.impl,
+                                     blocks=(a.blocks or None) if a.method == "mosaic" else None,
+                                     angle=a.angle, seed=a.seed, base=a.base)
     anon = VideoAnonymizer(
         get_detector(a.detector, **({"score_threshold": a.score_threshold} if "yunet" in a.detector else {})),
-        lambda img, boxes: anonymize(img, boxes, a.method, a.strength, **method_kwargs),
-        detect_every=a.detect_every, use_tracker=not a.no_tracker, tracker=a.tracker)
-    stats = process_video(source, a.output, anon, show=a.show)
+        lambda img, boxes: anonymize(img, boxes, a.method, s_arg, **method_kwargs),
+        detect_every=a.detect_every, expand=a.expand, use_tracker=not a.no_tracker, tracker=a.tracker)
+    try:
+        stats = process_video(source, a.output, anon, show=a.show)
+    except OSError as e:
+        p.error(f"{e}")
     print(f"{stats['frames']} kare, {stats['fps']:.1f} FPS")
 
 

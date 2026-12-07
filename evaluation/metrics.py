@@ -7,7 +7,7 @@ ama aynı zamanda daha çok bilgi kaybı). Kutu dışı yalnızca sızıntı/yan
 import numpy as np
 from skimage.metrics import structural_similarity
 
-from anonymize.core import affected_rect, clip_box
+from anonymize.core import affected_rect, clip_box, shape_mask
 
 
 PSNR_CAP = 100.0  # box_metrics içinde sonsuz PSNR bu değere kırpılır (değişmemiş kutu ortalamayı bozmasın)
@@ -59,10 +59,33 @@ def leakage(orig: np.ndarray, anon: np.ndarray, boxes, expand: float = 0.0, feat
     return int((diff & outside).sum())
 
 
+def _masked_metrics(a, b, mask):
+    """a, b: (h, w[, c]) bölgeler, mask: (h, w) bool. Yalnızca maske içi piksellerde PSNR ve SSIM."""
+    if not mask.any():
+        return float("nan"), float("nan")
+    ra, rb = a.astype(np.float64)[mask], b.astype(np.float64)[mask]
+    data_range = 255.0 if a.dtype == np.uint8 else (65535.0 if a.dtype == np.uint16 else 1.0)
+    mse = np.mean((ra - rb) ** 2)
+    p = float("inf") if mse == 0 else float(10 * np.log10(data_range ** 2 / mse))
+    side = min(a.shape[:2])
+    if side < 3:
+        return p, float("nan")
+    win = min(7, side if side % 2 else side - 1)
+    _, smap = structural_similarity(a, b, win_size=win, data_range=data_range,
+                                    channel_axis=2 if a.ndim == 3 else None, full=True)
+    pad = (win - 1) // 2  # skimage da SSIM ortalamasında bu kenar payını atar; tutarlı olsun diye aynısı
+    inner = np.zeros_like(mask)
+    inner[pad:mask.shape[0] - pad, pad:mask.shape[1] - pad] = True
+    use = mask & inner
+    return p, float(smap[use].mean() if use.any() else smap[mask].mean())
+
+
 def box_metrics(orig: np.ndarray, anon: np.ndarray, boxes, expand: float = 0.0, feather: float = 0.0,
-                full_ssim: bool = True) -> dict:
+                full_ssim: bool = True, shape: str = "rect") -> dict:
     """Kutular içindeki ortalama PSNR/SSIM (kutu başına hesaplanıp ortalanır), tüm görüntü SSIM'i ve sızıntı.
 
+    shape="ellipse" iken kalite yalnızca ELİPS İÇİ piksellerde ölçülür: dokunulmayan dikdörtgen köşeleri
+    (~%21) metrikleri yapay olarak yükseltmesin. Sızıntı kontrolü her durumda kutu + yumuşatma payı dışıdır.
     full_ssim=False tüm görüntü SSIM'ini atlar (nan döner; büyük görüntülerde en pahalı adım).
     Değişmemiş kutunun PSNR'ı PSNR_CAP (100 dB) sayılır; böylece "anonimleşmemiş kutu" ortalamada görünür kalır."""
     ps, ss = [], []
@@ -71,8 +94,12 @@ def box_metrics(orig: np.ndarray, anon: np.ndarray, boxes, expand: float = 0.0, 
         if x2 <= x1 or y2 <= y1:
             continue
         a, b = orig[y1:y2, x1:x2], anon[y1:y2, x1:x2]
-        ps.append(min(psnr(a, b), PSNR_CAP))
-        ss.append(ssim(a, b))
+        if shape == "ellipse":
+            p, s = _masked_metrics(a, b, shape_mask(y2 - y1, x2 - x1, "ellipse") > 0)
+        else:
+            p, s = psnr(a, b), ssim(a, b)
+        ps.append(min(p, PSNR_CAP))
+        ss.append(s)
     valid_ssim = [s for s in ss if not np.isnan(s)]
     return {
         "psnr_in": float(np.mean(ps)) if ps else float("nan"),
