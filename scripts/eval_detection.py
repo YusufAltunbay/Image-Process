@@ -85,8 +85,9 @@ def main():
                            for k, v in bucket_hit.items()},
         "settings": {"score_threshold": a.score_threshold, "iou": a.iou, "min_size": a.min_size, "limit": a.limit, "seed": a.seed},
     }
-    out = ROOT / "results" / f"detection_eval_{a.detector}{('_' + a.tag) if a.tag else ''}"
-    out.with_suffix(".json").write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
+    stem = f"detection_eval_{a.detector}{('_' + a.tag) if a.tag else ''}"
+    out_json, out_md = ROOT / "results" / f"{stem}.json", ROOT / "results" / f"{stem}.md"
+    out_json.write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
     md = [f"# Tespit değerlendirmesi: {a.detector}", "",
           f"WIDER Face val, {len(images)} resim, {n_gt} yüz (IoU >= {a.iou}, <{a.min_size}px yüzler yok sayıldı)", "",
           "| Metrik | Değer |", "|---|---|",
@@ -94,7 +95,7 @@ def main():
           f"| FPS | {res['fps']:.1f} |", "", "| Yüz boyutu | Bulunan / Toplam | Recall |", "|---|---|---|"]
     for k, v in res["recall_by_size"].items():
         md.append(f"| {k} | {v['found']} / {v['total']} | {v['recall']:.3f} |" if v["total"] else f"| {k} | 0 / 0 | - |")
-    out.with_suffix(".md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    out_md.write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md))
 
 
