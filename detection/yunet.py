@@ -2,6 +2,11 @@
 
 Haar'a göre yan profil, küçük ve kısmen kapalı yüzlerde çok daha başarılıdır.
 Model: models/face_detection_yunet_2023mar.onnx (scripts/download_models.py).
+
+Varsayılan güven eşiği 0.45: WIDER Face val taramasında 0.6'ya göre recall
+0.666 → 0.719 (küçük yüzler 0.550 → 0.624), precision 0.860 → 0.732.
+Mahremiyet için kaçırılan yüz, yanlış alarmdan daha maliyetlidir.
+Bkz. results/detection_threshold_sweep.md
 """
 from pathlib import Path
 
@@ -17,7 +22,7 @@ DEFAULT_MODEL = Path(__file__).resolve().parent.parent / "models" / "face_detect
 class YuNetFaceDetector(Detector):
     name = "yunet"
 
-    def __init__(self, model_path: str | Path = DEFAULT_MODEL, score_threshold: float = 0.6,
+    def __init__(self, model_path: str | Path = DEFAULT_MODEL, score_threshold: float = 0.45,
                  nms_threshold: float = 0.3, top_k: int = 5000):
         model_path = Path(model_path)
         if not model_path.exists():
