@@ -26,6 +26,27 @@ def match_boxes(pred: list[Box], gt: list[Box], iou_threshold: float = 0.5) -> t
     return tp, len(pred) - tp, len(gt) - tp
 
 
+def match_with_ignore(pred: list[Box], gt: list[Box], ignore: list[Box],
+                      iou_threshold: float = 0.5) -> tuple[list[bool], int]:
+    """Açgözlü eşleştirme, yok sayılan kutularla.
+
+    Dönen: (her gerçek kutu için bulundu mu listesi, yanlış pozitif sayısı).
+    Bir gerçek kutuyla eşleşmeyen ama yok sayılan bir kutuyla örtüşen tespit
+    yanlış pozitif sayılmaz.
+    """
+    pairs = sorted(((iou(p, g), i, j) for i, p in enumerate(pred) for j, g in enumerate(gt)), reverse=True)
+    used_p, found = set(), [False] * len(gt)
+    for score, i, j in pairs:
+        if score < iou_threshold:
+            break
+        if i not in used_p and not found[j]:
+            used_p.add(i)
+            found[j] = True
+    fp = sum(1 for i, p in enumerate(pred)
+             if i not in used_p and not any(iou(p, g) >= iou_threshold for g in ignore))
+    return found, fp
+
+
 def evaluate_detector(detector: Detector, samples: Iterable[tuple[np.ndarray, list[Box]]],
                       iou_threshold: float = 0.5) -> dict:
     """samples: (görüntü, gerçek kutular) çiftleri. Precision, recall, F1 ve FPS döner."""
