@@ -103,5 +103,5 @@ Image-Process/
 | Tespit (Haar, YuNet), takip, video/webcam, tespit metrikleri | Tamam (Yusuf) |
 | Kalite metrikleri, sızıntı kontrolü, yeniden tanıma saldırısı, güvenli eşik, grafikler, deney betiği | Tamam; yalnızca sentetik veri ve basit referans modelle denendi |
 | Gerçek yeniden tanıma ölçümü (SFace + LFW, 200 kişi, 1.497 sorgu) | Tamam (Yusuf), bulgular: `results/experiments_lfw/BULGULAR.md`. Açık: elips + yumuşatma ve etiketli (gerçek) kutularla ölçüm, bulanık yüzlerle eğitilmiş saldırgan |
-| Streamlit arayüzü (`app.py`): yöntem/şiddet paneli, önce/sonra (yan yana ve kaydırıcı), kutu düzenleme, metrikler, video | Tamam, testli |
+| Streamlit arayüzü (`app.py`): yöntem/şiddet paneli, önce/sonra (yan yana ve anlık kaydırıcı), canlı kamera, kutu düzenleme, metrikler, video | Tamam, testli |
 | Rapor, sunum, demo videosu | Yapılacak |

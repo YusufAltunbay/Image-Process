@@ -2,15 +2,20 @@
 import hashlib
 import shutil
 import tempfile
+import time
+from contextlib import closing
 from pathlib import Path
 
 import cv2
 import pandas as pd
 import streamlit as st
 
+from anonymize import anonymize
 from detection import get_detector
-from ui.support import (BASES, FILTERS, SPECS, anonymize_video, decode_image, draw_boxes, encode_png, final_boxes,
-                        reencode_h264, run, split_view)
+from detection.video import VideoAnonymizer
+from ui.compare import compare_html
+from ui.support import (BASES, FILTERS, SPECS, anonymize_video, call_args, camera_frames, decode_image, draw_boxes,
+                        encode_png, final_boxes, parse_camera_source, reencode_h264, run)
 
 ROOT = Path(__file__).resolve().parent
 st.set_page_config(page_title="Mahremiyet Koruma", page_icon="🛡️", layout="wide")
@@ -64,11 +69,42 @@ with st.sidebar:
     det_name = st.selectbox("Yüz tespitçisi", ["yunet", "haar"], help="YuNet yan profil ve küçük yüzlerde daha başarılıdır.")
 
 st.title("🛡️ Görüntülerde mahremiyet koruma")
-tab_img, tab_vid = st.tabs(["Görüntü", "Video"])
+# Sekme yerine seçim düğmesi: bölüm değişince Streamlit betiği yeniden çalıştırır, canlı kamera döngüsü durur
+# (st.tabs istemci tarafında geçer; kamera gizli sekmede açık kalırdı).
+view = st.radio("Bölüm", ["Görüntü", "Video"], horizontal=True, label_visibility="collapsed", key="view")
+
+# ------------------------------------------------------------------ video sekmesi
+if view == "Video":
+    st.write("Videoyu seçili yöntem ve parametrelerle işler (tespit her N karede bir, aradaki karelerde takip).")
+    vc = st.columns(3)
+    detect_every = vc[0].slider("Tespit aralığı (kare)", 1, 30, 5)
+    tracker = vc[1].selectbox("Takipçi", ["template", "mil", "yok"], help="csrt/kcf OpenCV contrib gerektirir.")
+    vup = st.file_uploader("Video", type=["mp4", "avi", "mov", "mkv"])
+    if vup and st.button("Videoyu işle", type="primary"):
+        tmp = Path(tempfile.mkdtemp(prefix="privacy_vid_"))
+        try:
+            src, dst, web = tmp / ("in" + Path(vup.name).suffix), tmp / "out.mp4", tmp / "web.mp4"
+            src.write_bytes(vup.getvalue())
+            with st.spinner("İşleniyor..."):
+                stats = anonymize_video(src, dst, load_detector(det_name), method, strength, detect_every=detect_every,
+                                        expand=expand, tracker=tracker, shape=shape, feather=feather, base=base, **opts)
+                if stats["frames"] == 0:
+                    raise OSError("Videoda okunabilir kare yok.")
+                h264 = reencode_h264(dst, web)
+            st.success(f"{stats['frames']} kare, {stats['fps']:.1f} FPS")
+            out_bytes = (web if h264 else dst).read_bytes()
+            st.video(out_bytes)
+            if not h264:
+                st.caption("ffmpeg bulunamadı: çıktı mp4v kodeğinde, tarayıcı oynatmayabilir; indirip açın.")
+            st.download_button("Videoyu indir", out_bytes, file_name="anonim.mp4", mime="video/mp4")
+        except (OSError, ValueError) as e:
+            st.error(f"Video işlenemedi: {e}")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 # ------------------------------------------------------------------ görüntü sekmesi
-with tab_img:
-    source = st.radio("Kaynak", ["Örnek görüntü", "Dosya yükle", "Kamera (anlık görüntü)"], horizontal=True)
+else:
+    source = st.radio("Kaynak", ["Örnek görüntü", "Dosya yükle", "Kamera (canlı)"], horizontal=True)
     data, name = None, ""
     if source == "Örnek görüntü":
         samples = sorted(p for p in (ROOT / "data").glob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
@@ -82,14 +118,17 @@ with tab_img:
         if up:
             data, name = up.getvalue(), up.name
     else:
-        cam = st.camera_input("Fotoğraf çek")
-        if cam:
-            data, name = cam.getvalue(), "kamera.png"
-        st.caption("Gerçek zamanlı webcam için: `python run_video.py --source 0 --show`")
+        cc = st.columns([2, 1, 1, 1])
+        cam_src = cc[0].text_input("Kamera (indeks veya dosya yolu/URL)", "0",
+                                   help="0 = ilk kamera. Kamera, uygulamanın çalıştığı bilgisayardan okunur; görüntü kaydedilmez.")
+        cam_every = cc[1].slider("Tespit aralığı (kare)", 1, 15, 3, help="Aradaki karelerde kutular takip edilir.")
+        mirror = cc[2].checkbox("Ayna görünümü", True)
+        cam_on = cc[3].toggle("Kamerayı başlat", key="cam_on")
 
     img = decode_image(data) if data else None
-    if source != "Örnek görüntü" and not data:
-        st.info("Bir görüntü yükleyin veya fotoğraf çekin.")
+    live = source == "Kamera (canlı)"
+    if source == "Dosya yükle" and not data:
+        st.info("Bir görüntü yükleyin.")
     elif data is not None and img is None:
         st.error("Görüntü okunamadı (bozuk veya boş dosya).")
     if img is not None:
@@ -118,8 +157,8 @@ with tab_img:
             a.image(bgr2rgb(img), caption="Önce", width="stretch")
             b.image(bgr2rgb(res["out"]), caption="Sonra", width="stretch")
         with t2:
-            pos = st.slider("Bölme konumu", 0, 100, 50, format="%d%%")
-            st.image(bgr2rgb(split_view(img, res["out"], pos / 100)), caption="Sol: önce · Sağ: sonra", width="stretch")
+            st.html(compare_html(img, res["out"]), unsafe_allow_javascript=True)
+            st.caption("Çubuğu sürükleyin: sol sansürsüz, sağ sansürlü (sürüklerken anında güncellenir).")
         with t3:
             st.image(bgr2rgb(draw_boxes(img, boxes)), caption="Anonimleştirilen bölgeler (genişletme uygulanmış)", width="stretch")
 
@@ -135,31 +174,30 @@ with tab_img:
             st.error("Kutu dışında piksel değişti!")
         st.download_button("Sonucu indir (PNG)", encode_png(res["out"]), file_name=f"anonim_{Path(name).stem}.png", mime="image/png")
 
-# ------------------------------------------------------------------ video sekmesi
-with tab_vid:
-    st.write("Videoyu seçili yöntem ve parametrelerle işler (tespit her N karede bir, aradaki karelerde takip).")
-    vc = st.columns(3)
-    detect_every = vc[0].slider("Tespit aralığı (kare)", 1, 30, 5)
-    tracker = vc[1].selectbox("Takipçi", ["template", "mil", "yok"], help="csrt/kcf OpenCV contrib gerektirir.")
-    vup = st.file_uploader("Video", type=["mp4", "avi", "mov", "mkv"])
-    if vup and st.button("Videoyu işle", type="primary"):
-        tmp = Path(tempfile.mkdtemp(prefix="privacy_vid_"))
-        try:
-            src, dst, web = tmp / ("in" + Path(vup.name).suffix), tmp / "out.mp4", tmp / "web.mp4"
-            src.write_bytes(vup.getvalue())
-            with st.spinner("İşleniyor..."):
-                stats = anonymize_video(src, dst, load_detector(det_name), method, strength, detect_every=detect_every,
-                                        expand=expand, tracker=tracker, shape=shape, feather=feather, base=base, **opts)
-                if stats["frames"] == 0:
-                    raise OSError("Videoda okunabilir kare yok.")
-                h264 = reencode_h264(dst, web)
-            st.success(f"{stats['frames']} kare, {stats['fps']:.1f} FPS")
-            out_bytes = (web if h264 else dst).read_bytes()
-            st.video(out_bytes)
-            if not h264:
-                st.caption("ffmpeg bulunamadı: çıktı mp4v kodeğinde, tarayıcı oynatmayabilir; indirip açın.")
-            st.download_button("Videoyu indir", out_bytes, file_name="anonim.mp4", mime="video/mp4")
-        except (OSError, ValueError) as e:
-            st.error(f"Video işlenemedi: {e}")
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+    if live:
+        if not cam_on:
+            st.info("Başlatmak için **Kamerayı başlat**'ı açın: solda sansürsüz, sağda sansürlü canlı görüntü. "
+                    "Görüntü bu bilgisayardaki kameradan okunur, kaydedilmez.")
+        else:
+            s_l, kw_l = call_args(method, strength, shape=shape, feather=feather, base=base, **opts)
+            va = VideoAnonymizer(load_detector(det_name), lambda f, b: anonymize(f, b, method, s_l, **kw_l),
+                                 detect_every=cam_every, expand=expand, tracker="template")
+            cl, cr = st.columns(2)
+            cl.caption("Sansürsüz")
+            cr.caption("Sansürlü")
+            lph, rph, info = cl.empty(), cr.empty(), st.empty()
+            n, t_last = 0, time.perf_counter()
+            try:
+                with closing(camera_frames(parse_camera_source(cam_src), mirror)) as frames:
+                    for frame in frames:  # bir widget değişince Streamlit betiği keser; kamera finally ile bırakılır
+                        out = va.process(frame)
+                        lph.image(frame, channels="BGR", output_format="JPEG", width="stretch")
+                        rph.image(out, channels="BGR", output_format="JPEG", width="stretch")
+                        n += 1
+                        if n % 10 == 0:
+                            now = time.perf_counter()
+                            info.caption(f"{10 / (now - t_last):.1f} FPS · {len(va.boxes)} kutu")
+                            t_last = now
+                st.info("Kamera akışı bitti.")
+            except OSError as e:
+                st.error(f"{e}. Başka bir uygulama kamerayı kullanıyor olabilir veya indeks yanlış.")

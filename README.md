@@ -135,9 +135,12 @@ streamlit run app.py
 ```
 
 - **Parametre paneli (sol):** yöntem, şiddet (yönteme göre blok/çekirdek/uzunluk/oran), gerçekleme (OpenCV veya elle), açı, tohum, mozaikte yüz başına blok sayısı, kutu genişletme, şekil (dikdörtgen/elips), kenar yumuşatma, tespitçi (YuNet/Haar).
-- **Görüntü sekmesi:** örnek görüntü, dosya yükleme veya kamera anlık görüntüsü. Önce/sonra yan yana, **kaydırıcı** ile karşılaştırma ve kutuları gösteren görünüm. Tespit edilen kutular tabloda düzenlenebilir, satır eklenebilir (tespit kaçırırsa elle girin). Kutu sayısı, süre, kutu içi PSNR/SSIM ve sızıntı (0 olmalı) gösterilir; sonuç PNG olarak indirilir.
-- **Video sekmesi:** yükle, "Videoyu işle" (tespit her N karede bir + takip), sonucu oynat ve indir. `ffmpeg` kuruluysa çıktı tarayıcıların oynatabildiği H.264'e çevrilir; yoksa mp4v kalır (indirip açın).
-- Gerçek zamanlı webcam için: `python run_video.py --source 0 --show`.
+- **Görüntü bölümü:** kaynak olarak örnek görüntü, dosya yükleme veya **canlı kamera**.
+  - Önce/sonra yan yana ve kutuları gösteren görünüm. **Kaydırıcı** karşılaştırması tarayıcıda çalışır (sol sansürsüz, sağ sansürlü) ve sürüklerken anında güncellenir, bırakmayı beklemez.
+  - Tespit edilen kutular tabloda düzenlenebilir, satır eklenebilir (tespit kaçırırsa elle girin). Kutu sayısı, süre, kutu içi PSNR/SSIM ve sızıntı (0 olmalı) gösterilir; sonuç PNG olarak indirilir.
+- **Canlı kamera:** "Kamera (canlı)" seçip **Kamerayı başlat**'ı açın; fotoğraf çekmeden solda sansürsüz, sağda sansürlü canlı görüntü akar (FPS ve kutu sayısı altında yazar). Kaynak kutusuna kamera indeksi (`0`), bir video dosyası yolu veya akış URL'si yazılabilir. Kamera, uygulamanın çalıştığı bilgisayardan okunur (sunucu yalnızca `localhost`'ta dinler), görüntü kaydedilmez. Yan panelde bir ayarı değiştirmek canlı akışı yeni ayarla yeniden başlatır; Görüntü/Video bölümü değişince kamera kapanır.
+- **Video bölümü:** yükle, "Videoyu işle" (tespit her N karede bir + takip), sonucu oynat ve indir. `ffmpeg` kuruluysa çıktı tarayıcıların oynatabildiği H.264'e çevrilir; yoksa mp4v kalır (indirip açın).
+- Arayüz dışında komut satırından webcam: `python run_video.py --source 0 --show`.
 - Kutu genişletme yalnızca arayüzdeki ayarla uygulanır (tespit kutularına); anonimleştirme çağrısına ayrıca verilmez.
 - Yüz görüntüleri işlendiği için `.streamlit/config.toml` sunucuyu yalnızca `localhost`'ta dinletir ve kullanım istatistiğini kapatır.
 - Elle (NumPy) median/adaptive büyük görüntüde yavaştır (12 MP'de onlarca saniye); günlük kullanımda OpenCV gerçeklemesini seçin.

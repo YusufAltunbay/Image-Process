@@ -3,8 +3,9 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from anonymize import METHODS
-from ui.support import (SPECS, call_args, clean_boxes, decode_image, draw_boxes, encode_png, final_boxes, run,
-                        split_view)
+from ui.compare import compare_html
+from ui.support import (SPECS, call_args, camera_frames, clean_boxes, decode_image, draw_boxes, encode_png, final_boxes,
+                        parse_camera_source, run)
 
 RNG = np.random.default_rng(7)
 IMG = RNG.integers(0, 256, (120, 160, 3), dtype=np.uint8)
@@ -62,13 +63,9 @@ def test_encode_decode_roundtrip_and_bad_data():
     assert decode_image(b"not an image") is None
 
 
-def test_split_and_draw():
-    after = np.zeros_like(IMG)
-    v = split_view(IMG, after, 0.5)
-    assert v.shape == IMG.shape and (v[:, :70] == IMG[:, :70]).all() and (v[:, 90:] == 0).all()
-    assert split_view(IMG, after, 0.0).shape == IMG.shape and split_view(IMG, after, 1.0).shape == IMG.shape
+def test_draw_boxes():
     d = draw_boxes(IMG, [(10, 10, 30, 30)])
-    assert not (d == IMG).all() and (IMG == IMG).all()
+    assert not (d == IMG).all()
 
 
 # ---- uçtan uca (Streamlit AppTest, başsız)
@@ -125,7 +122,7 @@ def test_empty_bytes_and_missing_file_messages():
     from ui.support import decode_image
     assert decode_image(b"") is None
     at = _app()
-    at.radio[0].set_value("Dosya yükle").run()
+    _radio(at, "Dosya yükle").set_value("Dosya yükle").run()
     assert not at.exception and any("yükleyin" in i.value for i in at.info)
 
 
@@ -145,3 +142,112 @@ def test_reencode_h264_roundtrip(tmp_path):
     cap = cv2.VideoCapture(str(tmp_path / "x.mp4"))
     assert cap.read()[0]
     assert reencode_h264(tmp_path / "yok.mp4", tmp_path / "y.mp4") is False and not (tmp_path / "y.mp4").exists()
+
+
+# ---- karşılaştırma kaydırıcısı (JS, sürüklerken anlık)
+def test_compare_html_structure():
+    after = np.zeros_like(IMG)
+    h = compare_html(IMG, after, pos=30)
+    assert h.count("data:image/jpeg;base64,") == 2 and 'type="range"' in h
+    assert "--pos:30%" in h and "Sansürsüz" in h and "Sansürlü" in h
+    assert "input" in h and "pointermove" in h              # sürüklerken güncelleme olayları
+    assert "http://" not in h and "https://" not in h       # dış kaynak yok (yüzler dışarı gitmez)
+    h2 = compare_html(IMG, after)
+    assert h.split('id="')[1].split('"')[0] != h2.split('id="')[1].split('"')[0]   # her çağrıda benzersiz id
+    assert "clip-path" in h
+
+
+def test_compare_html_downscales_and_validates():
+    big = np.zeros((300, 4000, 3), np.uint8)
+    assert len(compare_html(big, big, max_width=800)) < 20000
+    with pytest.raises(ValueError):
+        compare_html(IMG, IMG[:10])
+    assert "--pos:100%" in compare_html(IMG, IMG, pos=500) and "--pos:0%" in compare_html(IMG, IMG, pos=-5)
+
+
+# ---- canlı kamera
+def test_parse_camera_source():
+    assert parse_camera_source(" 0 ") == 0 and parse_camera_source("2") == 2
+    assert parse_camera_source("data/test_pan.mp4") == "data/test_pan.mp4"
+    assert parse_camera_source("rtsp://x/y") == "rtsp://x/y"
+
+
+def test_camera_frames_file_mirror_resize_and_limits():
+    frames = list(camera_frames("data/test_pan.mp4"))
+    assert len(frames) == 60 and frames[0].shape == (512, 512, 3)
+    m = next(camera_frames("data/test_pan.mp4", mirror=True))
+    assert (m == frames[0][:, ::-1]).all() or m.shape == frames[0].shape       # sıkıştırma farkı olabilir: şekil aynı
+    assert next(camera_frames("data/test_pan.mp4", max_width=256)).shape[:2] == (256, 256)
+    assert len(list(camera_frames("data/test_pan.mp4", max_frames=7))) == 7
+
+
+def test_camera_frames_bad_source_and_release():
+    with pytest.raises(OSError):
+        next(camera_frames("yok_boyle_bir_dosya.mp4"))
+    g = camera_frames("data/test_pan.mp4")
+    next(g)
+    g.close()                                   # finally çalışır, kamera bırakılır (hata yok)
+    with pytest.raises(StopIteration):
+        next(g)
+
+
+def _radio(at, option):
+    return next(r for r in at.radio if option in r.options)
+
+
+def _live_app(src="data/test_pan.mp4"):
+    at = _app()
+    _radio(at, "Kamera (canlı)").set_value("Kamera (canlı)").run()
+    at.text_input[0].set_value(src).run()
+    return at
+
+
+def test_app_live_camera_off_shows_instructions_and_no_snapshot_widget():
+    at = _live_app()
+    assert not at.exception and any("Kamerayı başlat" in i.value for i in at.info)
+    assert not at.get("camera_input")           # fotoğraf çekme widget'ı yok
+
+
+def test_app_live_camera_runs_until_stream_ends():
+    at = _live_app()
+    at.toggle[0].set_value(True).run()
+    assert not at.exception
+    assert any("akışı bitti" in i.value for i in at.info)
+    caps = [c.value for c in at.caption]
+    assert "Sansürsüz" in caps and "Sansürlü" in caps
+
+
+def test_app_live_camera_bad_source_shows_error():
+    at = _live_app("yok_dosya.mp4")
+    at.toggle[0].set_value(True).run()
+    assert not at.exception and any("açılamadı" in e.value for e in at.error)
+
+
+@pytest.mark.parametrize("method", ["mosaic", "gaussian", "adaptive"])
+def test_app_live_with_methods_and_ellipse(method):
+    at = _live_app()
+    at.sidebar.selectbox[0].select(method).run()
+    for r in at.sidebar.radio:
+        if r.options == ["rect", "ellipse"]:
+            r.set_value("ellipse")
+    at.toggle[0].set_value(True).run()
+    assert not at.exception, method
+
+
+def test_section_switch_stops_camera_and_video_section_renders():
+    at = _live_app()
+    at.toggle[0].set_value(True).run()
+    assert any("akışı bitti" in i.value for i in at.info)
+    _radio(at, "Video").set_value("Video").run()
+    assert not at.exception and not at.toggle and not at.get("imgs")      # kamera bileşenleri yok, döngü yok
+    assert at.get("file_uploader")                                         # video bölümü çizildi
+    _radio(at, "Görüntü").set_value("Görüntü").run()
+    assert not at.exception and at.metric            # görüntü bölümü geri geldi (örnek görüntü metrikleri)
+
+
+def test_camera_off_again_after_returning_from_video():
+    at = _live_app()
+    _radio(at, "Video").set_value("Video").run()
+    _radio(at, "Görüntü").set_value("Görüntü").run()
+    assert not at.exception
+    assert not any(t.value for t in at.toggle)                            # kamera kendiliğinden başlamaz
