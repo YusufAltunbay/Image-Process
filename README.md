@@ -71,3 +71,25 @@ Notlar:
 - `expand` değerini anonimleştirmede kullandığınızla aynı verin, aksi halde `leak_px` > 0 görünür.
 - Değişmemiş kutunun PSNR'ı 100 dB sayılır (ortalamada görünür kalsın diye). Kısa kenarı <3 piksel olan kutu için SSIM `nan`'dır ve ortalamaya girmez.
 - `run_sweep(..., extra_metrics=[f])`: `f(orig, anon, boxes) -> dict` ile yeniden tanıma gibi ek metrikler eklenir.
+
+### Yeniden tanıma saldırısı (`evaluation/reid.py`)
+
+Saldırgan, kimlikleri bilinen **anonimleştirilmemiş** bir galeriye sahip; anonimleştirilmiş yüzü galeriyle eşleştirmeye çalışır. Rank-1 ne kadar düşükse yöntem o kadar korur.
+
+```python
+from evaluation import ReidAttack, load_identity_folder, reid_sweep, safe_threshold, DEFAULT_GRID
+from evaluation import deepface_embedder          # pip install deepface  (veya sface_embedder(onnx_yolu))
+
+samples = load_identity_folder("data/lfw", min_images=2, max_identities=100)   # data/<kimlik>/*.jpg
+attack = ReidAttack(samples, deepface_embedder("ArcFace"))
+df = reid_sweep(attack, DEFAULT_GRID, expand=0.2)   # rank1, rank5, baseline_rank1, relative, chance
+safe_threshold(df, max_relative=0.1)                # yöntem başına "güvenli eşik"
+```
+
+- Galeri = her kimliğin ilk görüntüsü (orijinal), sorgu = kalan görüntüler (anonimleştirilmiş). Kimlik başına ≥2 görüntü gerekir; tek görüntülük kimlikler çeldirici olarak galeride kalır.
+- Sorgu, **orijinal kutu** üzerinden kırpılır (`expand` kırpmayı değiştirmez).
+- Gömme modeli takılabilir: `f(yüz_BGR_uint8) -> vektör`. `pixel_embedder()` yalnızca test içindir, gerçek yüz tanıma modeli değildir (Gauss ve hareket bulanıklığına karşı bunu "korumasız" gösterir). Gerçek sonuçlar için DeepFace/ArcFace veya SFace kullanın.
+- Eşit skorlar rastgele sıralanmış varsayılır (şansı şişirmez). Gömme hata verirse veya sonlu değilse sorgu başarısız sayılır; `n_failed` sütununu raporlayın.
+- `relative = rank1 / baseline_rank1`. Taban çizgisi şansın ≤2 katıysa `relative` NaN olur ve uyarı verilir.
+- `safe_threshold`: relative ≤ eşik olan ve ondan büyük **tüm** şiddetlerde de sağlanan en küçük şiddet; bulunamazsa NaN.
+- Veri setinde aynı görüntünün hem galeride hem sorguda bulunmadığından (kopya dosya) emin olun, aksi halde baseline yapay yükselir.
