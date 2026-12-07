@@ -17,6 +17,7 @@ def main():
     p.add_argument("--source", default="0", help="Video yolu veya kamera indeksi")
     p.add_argument("--output", default=None)
     p.add_argument("--detector", default="yunet", choices=["yunet", "haar"])
+    p.add_argument("--score-threshold", type=float, default=0.45, help="YuNet güven eşiği")
     p.add_argument("--method", default="mosaic")
     p.add_argument("--strength", type=int, default=16,
                    help="Sabit blok boyutu (piksel); yalnızca --blocks 0 iken kullanılır")
@@ -40,7 +41,7 @@ def main():
     if a.method == "mosaic":  # blocks yalnızca mozaik içindir
         method_kwargs["blocks"] = a.blocks or None
     anon = VideoAnonymizer(
-        get_detector(a.detector),
+        get_detector(a.detector, **({"score_threshold": a.score_threshold} if a.detector == "yunet" else {})),
         lambda img, boxes: anonymize(img, boxes, a.method, a.strength, **method_kwargs),
         detect_every=a.detect_every, use_tracker=not a.no_tracker, tracker=a.tracker)
     stats = process_video(source, a.output, anon, show=a.show)

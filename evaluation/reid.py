@@ -19,15 +19,18 @@ from anonymize.core import clip_box
 
 # --------------------------------------------------------------------------- veri
 def load_identity_folder(root, min_images=1, max_identities=None, box_fn=None,
-                         extensions=(".jpg", ".jpeg", ".png", ".bmp")):
+                         extensions=(".jpg", ".jpeg", ".png", ".bmp"), shuffle_seed=None):
     """root/<kimlik>/*.jpg yapısını okur. [(img, box, identity), ...] döner.
 
     box_fn(img) -> (x, y, w, h). Verilmezse görüntünün ortasındaki %50'lik kare alınır
     (LFW gibi hizalı yüz veri setleri için kabaca uygundur; gerçek kutu için tespitçi verin).
     Türkçe karakterli yollar için cv2.imdecode kullanılır.
+    shuffle_seed verilirse kimlik sırası karıştırılır (max_identities alfabetik ilk N yerine rastgele N seçer).
     """
     samples = []
     ids = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
+    if shuffle_seed is not None:
+        np.random.default_rng(shuffle_seed).shuffle(ids)
     for ident in ids:
         files = sorted(f for f in os.listdir(os.path.join(root, ident)) if f.lower().endswith(extensions))
         if len(files) < min_images:
@@ -79,6 +82,61 @@ def sface_embedder(model_path):
     return embed
 
 
+def _iou(a, b):
+    ix = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = a[2] * a[3] + b[2] * b[3] - inter
+    return inter / union if union > 0 else 0.0
+
+
+def yunet_box_fn(yunet_path, score_threshold=0.45):
+    """box_fn: görüntü merkezine en yakın YuNet yüzü. Yüz bulunamazsa ortadaki %50'lik kare."""
+    det = cv2.FaceDetectorYN.create(yunet_path, "", (320, 320), score_threshold, 0.3, 5000)
+
+    def box_fn(img):
+        h, w = img.shape[:2]
+        det.setInputSize((w, h))
+        _, faces = det.detect(img)
+        if faces is None:
+            return (w // 4, h // 4, w // 2, h // 2)
+        c = np.array([w / 2, h / 2])
+        f = min(faces, key=lambda r: np.linalg.norm(r[:2] + r[2:4] / 2 - c))
+        return tuple(int(round(v)) for v in f[:4])
+    return box_fn
+
+
+def sface_aligned_embedder(sface_path, yunet_path, score_threshold=0.45):
+    """SFace, göz/burun/ağız noktalarıyla hizalanmış yüzle (FaceRecognizerSF.alignCrop) — modelin
+    tasarlandığı kullanım. Kırp+boyutlandır yöntemine göre çok daha güçlü bir saldırgandır.
+
+    Noktalar ORİJİNAL görüntüden alınır ve anonimleştirilmiş görüntüye uygulanır: saldırgan yüzün
+    yerini tam bildiği en kötü durum (güvenli tarafta kalan ölçüm). Tam görüntüyle çağrılır:
+    embed(img, box, ref_img); bkz. ReidAttack._embed.
+    """
+    rec = cv2.FaceRecognizerSF.create(sface_path, "")
+    det = cv2.FaceDetectorYN.create(yunet_path, "", (320, 320), score_threshold, 0.3, 5000)
+    cache = {}
+
+    def landmarks(ref, box):
+        key = (id(ref), tuple(box))
+        if key not in cache:
+            h, w = ref.shape[:2]
+            det.setInputSize((w, h))
+            _, faces = det.detect(ref)
+            best = None if faces is None else max(faces, key=lambda r: _iou(r[:4], box))
+            cache[key] = best if best is not None and _iou(best[:4], box) > 0.3 else None
+        return cache[key]
+
+    def embed(img, box, ref):
+        f = landmarks(ref, box)
+        if f is None:
+            raise ValueError("hizalama için yüz noktaları bulunamadı")
+        return rec.feature(rec.alignCrop(img, f)).ravel().astype(np.float64)
+    embed.full_image = True
+    return embed
+
+
 # --------------------------------------------------------------------------- saldırı
 def _unit(v):
     v = np.asarray(v, dtype=np.float64).ravel()
@@ -112,7 +170,14 @@ class ReidAttack:
         if not self.probes:
             raise ValueError("Her kimlik için ilk görüntü galeriye gider; sorgu için en az bir kimlikte ≥2 görüntü gerekir")
         self.ids = list(first)
-        self.gallery = np.stack([_unit(embed(crop_face(img, box))) for img, box in first.values()])
+        self.gallery = np.stack([_unit(self._embed(img, box, img)) for img, box in first.values()])
+
+    def _embed(self, img, box, ref):
+        """Embedder `full_image` özniteliği taşıyorsa tam görüntü + kutu + orijinal görüntü verilir
+        (hizalama için); yoksa yalnızca kırpılmış yüz."""
+        if getattr(self.embed, "full_image", False):
+            return self.embed(img, box, ref)
+        return self.embed(crop_face(img, box))
 
     @property
     def chance(self):
@@ -124,7 +189,7 @@ class ReidAttack:
         for img, box, ident in self.probes:
             probe = img if method is None else anonymize(img, [box], method, strength, **kwargs)
             try:
-                raw = np.asarray(self.embed(crop_face(probe, box)), dtype=np.float64)
+                raw = np.asarray(self._embed(probe, box, img), dtype=np.float64)
                 if not np.isfinite(raw).all():
                     raise ValueError("gömme sonlu değil")
                 e = _unit(raw)

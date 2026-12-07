@@ -1,7 +1,16 @@
 import numpy as np
 
 from detection.base import Detector
-from evaluation.detection_metrics import evaluate_detector, match_boxes, measure_fps
+from evaluation.detection_metrics import evaluate_detector, match_boxes, match_with_ignore, measure_fps
+
+
+def test_match_with_ignore():
+    gt = [(0, 0, 10, 10), (50, 50, 10, 10)]
+    ignore = [(80, 80, 6, 6)]
+    pred = [(0, 0, 10, 10), (80, 80, 6, 6), (150, 150, 10, 10)]
+    found, fp = match_with_ignore(pred, gt, ignore)
+    assert found == [True, False]
+    assert fp == 1  # yok sayılan kutuyla eşleşen tespit FP sayılmaz
 
 
 def test_match_boxes():
