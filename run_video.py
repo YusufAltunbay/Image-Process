@@ -3,6 +3,7 @@
 Örnekler:
   python run_video.py --source 0 --show                 # webcam
   python run_video.py --source in.mp4 --output out.mp4  # dosya
+  python run_video.py --source in.mp4 --output out.mp4 --detector yunet+plate  # yüz + plaka
   python run_video.py --blocks 0 --strength 16 --shape rect --feather 0  # eski sabit mozaik
 """
 import argparse
@@ -16,7 +17,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--source", default="0", help="Video yolu veya kamera indeksi")
     p.add_argument("--output", default=None)
-    p.add_argument("--detector", default="yunet", choices=["yunet", "haar"])
+    p.add_argument("--detector", default="yunet", choices=["yunet", "haar", "plate", "yunet+plate"],
+                   help="yunet+plate: yüzler ve plakalar birlikte")
     p.add_argument("--score-threshold", type=float, default=0.45, help="YuNet güven eşiği")
     p.add_argument("--method", default="mosaic")
     p.add_argument("--strength", type=int, default=16,
@@ -41,7 +43,7 @@ def main():
     if a.method == "mosaic":  # blocks yalnızca mozaik içindir
         method_kwargs["blocks"] = a.blocks or None
     anon = VideoAnonymizer(
-        get_detector(a.detector, **({"score_threshold": a.score_threshold} if a.detector == "yunet" else {})),
+        get_detector(a.detector, **({"score_threshold": a.score_threshold} if "yunet" in a.detector else {})),
         lambda img, boxes: anonymize(img, boxes, a.method, a.strength, **method_kwargs),
         detect_every=a.detect_every, use_tracker=not a.no_tracker, tracker=a.tracker)
     stats = process_video(source, a.output, anon, show=a.show)

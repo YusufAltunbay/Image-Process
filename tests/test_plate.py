@@ -55,3 +55,17 @@ def test_combined_and_factory():
     comb = CombinedDetector(det, det)
     assert len(comb.detect(img)) == 2 * len(det.detect(img))
     assert comb.name == "plate+plate"
+
+
+def test_face_and_plate_together():
+    """Gerçek yüz (lena) + sentetik plaka: birleşik tespitçi ikisini de bulur."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    if not (root / "models" / "face_detection_yunet_2023mar.onnx").exists():
+        pytest.skip("YuNet modeli yok")
+    img = cv2.copyMakeBorder(cv2.imread(str(root / "data" / "lena.jpg")), 0, 200, 0, 300, cv2.BORDER_CONSTANT,
+                             value=(70, 70, 70))
+    gt = draw_plate(img, 520, 560, 260)
+    boxes = get_detector("yunet+plate").detect(img)
+    assert any(iou(b, gt) > 0.4 for b in boxes)
+    assert any(200 < b[0] + b[2] / 2 < 360 and 180 < b[1] + b[3] / 2 < 400 for b in boxes)  # yüz
