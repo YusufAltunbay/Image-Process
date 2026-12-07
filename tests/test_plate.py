@@ -15,6 +15,10 @@ def draw_plate(img, x, y, w, text="34 ABC 123"):
     cv2.rectangle(img, (x, y), (x + w // 12, y + h), (160, 60, 0), -1)  # TR mavi şerit
     scale = h / 32
     (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, max(1, int(scale * 2)))
+    room = 0.85 * (w - w // 12)
+    if tw > room:  # yazı plakaya sığmalı (aksi halde dışarı taşar)
+        scale *= room / tw
+        (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, max(1, int(scale * 2)))
     cv2.putText(img, text, (x + w // 12 + (w - w // 12 - tw) // 2, y + (h + th) // 2),
                 cv2.FONT_HERSHEY_SIMPLEX, scale, (15, 15, 15), max(1, int(scale * 2.2)), cv2.LINE_AA)
     return (x, y, w, h)

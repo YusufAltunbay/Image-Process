@@ -2,7 +2,8 @@
 
 Model: models/yolo-v9-t-640-license-plates-end2end.onnx
 Kaynak: https://github.com/ankandrew/open-image-models (scripts/download_models.py ile indirilir).
-OpenCV DNN ile çalışır, ek bağımlılık gerekmez.
+Çalıştırıcı: onnxruntime (requirements.txt). Kurulu değilse OpenCV DNN denenir; ancak OpenCV 4.x
+modelin içindeki NonMaxSuppression katmanını desteklemez, yalnızca OpenCV 5.x'te çalışır.
 
 "end2end" model NMS'i kendi içinde yapar; çıktı satırları:
 [batch, x1, y1, x2, y2, sınıf, skor] (giriş görüntüsü koordinatlarında).
@@ -31,7 +32,17 @@ class YoloPlateDetector(Detector):
         if input_size is None:  # dosya adından: ...-t-640-...
             parts = [p for p in model_path.stem.split("-") if p.isdigit()]
             input_size = int(parts[0]) if parts else 640
-        self.net = cv2.dnn.readNet(cv_safe_path(model_path))
+        self.session, self.net = None, None
+        try:
+            import onnxruntime as ort
+            self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+            self.input_name = self.session.get_inputs()[0].name
+        except ImportError:
+            try:
+                self.net = cv2.dnn.readNet(cv_safe_path(model_path))
+            except cv2.error as e:
+                raise RuntimeError("Plaka modeli için onnxruntime gerekli (pip install onnxruntime); "
+                                   f"OpenCV {cv2.__version__} bu modeli yükleyemiyor.") from e
         self.size = input_size
         self.score_threshold = score_threshold
 
@@ -49,8 +60,13 @@ class YoloPlateDetector(Detector):
             img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
         H, W = img.shape[:2]
         canvas, r, dx, dy = self._letterbox(img)
-        self.net.setInput(cv2.dnn.blobFromImage(canvas, 1 / 255.0, swapRB=True))
-        out = np.asarray(self.net.forward()).reshape(-1, 7)
+        blob = cv2.dnn.blobFromImage(canvas, 1 / 255.0, swapRB=True)
+        if self.session is not None:
+            out = self.session.run(None, {self.input_name: blob})[0]
+        else:
+            self.net.setInput(blob)
+            out = self.net.forward()
+        out = np.asarray(out).reshape(-1, 7)
         boxes = []
         for _, x1, y1, x2, y2, _, score in out:
             if score < self.score_threshold:
