@@ -12,27 +12,20 @@ import numpy as np
 
 from .base import Box, Detector
 from .boxes import clip_box, prepare_boxes
+from .tracking import make_tracker
 
 AnonymizeFn = Callable[[np.ndarray, list[Box]], np.ndarray]
 
 
-def _make_tracker():
-    for name in ("TrackerCSRT_create", "TrackerKCF_create"):
-        if hasattr(cv2, name):
-            return getattr(cv2, name)()
-    if hasattr(cv2, "TrackerMIL"):
-        return cv2.TrackerMIL.create()
-    return None
-
-
 class VideoAnonymizer:
     def __init__(self, detector: Detector, anonymize_fn: AnonymizeFn, detect_every: int = 5,
-                 expand: float = 0.2, use_tracker: bool = True):
+                 expand: float = 0.2, use_tracker: bool = True, tracker: str = "template"):
+        """tracker: 'template' (hızlı, varsayılan), 'mil', 'csrt', 'kcf'. use_tracker=False takibi kapatır."""
         self.detector = detector
         self.anonymize_fn = anonymize_fn
         self.detect_every = max(1, detect_every)
         self.expand = expand
-        self.use_tracker = use_tracker
+        self.tracker_kind = tracker if use_tracker else None
         self.frame_idx = 0
         self.boxes: list[Box] = []
         self.trackers: list = []
@@ -41,12 +34,9 @@ class VideoAnonymizer:
         h, w = frame.shape[:2]
         self.boxes = prepare_boxes(self.detector.detect(frame), w, h, self.expand)
         self.trackers = []
-        if self.use_tracker:
+        if self.tracker_kind:
             for b in self.boxes:
-                t = _make_tracker()
-                if t is None:
-                    self.trackers = []
-                    break
+                t = make_tracker(self.tracker_kind)
                 t.init(frame, b)
                 self.trackers.append(t)
 

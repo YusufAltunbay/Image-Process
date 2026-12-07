@@ -19,6 +19,7 @@ def main():
     p.add_argument("--method", default="mosaic")
     p.add_argument("--strength", type=int, default=16)
     p.add_argument("--detect-every", type=int, default=5)
+    p.add_argument("--tracker", default="template", choices=["template", "mil", "csrt", "kcf"])
     p.add_argument("--no-tracker", action="store_true")
     p.add_argument("--show", action="store_true")
     a = p.parse_args()
@@ -27,7 +28,7 @@ def main():
     anon = VideoAnonymizer(
         get_detector(a.detector),
         lambda img, boxes: anonymize(img, boxes, a.method, a.strength),
-        detect_every=a.detect_every, use_tracker=not a.no_tracker)
+        detect_every=a.detect_every, use_tracker=not a.no_tracker, tracker=a.tracker)
     stats = process_video(source, a.output, anon, show=a.show)
     print(f"{stats['frames']} kare, {stats['fps']:.1f} FPS")
 
