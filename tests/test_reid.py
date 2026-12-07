@@ -125,3 +125,19 @@ def test_non_finite_embedding_counts_as_failure():
         return np.full(4, np.inf) if n["i"] > 12 else pixel_embedder()(face)
     r = ReidAttack(SAMPLES, bad).evaluate()
     assert r["n_failed"] == 24 and r["rank1"] == 0.0
+
+
+def test_full_image_embedder_gets_original_as_reference():
+    """full_image embedder: sorguda anonimleştirilmiş görüntü + orijinal referans verilir."""
+    calls = []
+
+    def embed(img, box, ref):
+        calls.append(img is ref)
+        x, y, w, h = box
+        return pixel_embedder()(img[y:y + h, x:x + w])
+    embed.full_image = True
+    a = ReidAttack(SAMPLES, embed)
+    assert all(calls)              # galeri: görüntü = referans
+    calls.clear()
+    a.evaluate("mosaic", 8)
+    assert calls and not any(calls)  # sorgu: anonim görüntü != orijinal referans
