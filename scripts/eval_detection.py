@@ -38,6 +38,9 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--iou", type=float, default=0.5)
     p.add_argument("--min-size", type=int, default=10, help="Bundan küçük yüzler yok sayılır")
+    p.add_argument("--score-threshold", type=float, default=None,
+                   help="YuNet güven eşiği (varsayılan 0.6). Düşük eşik = daha yüksek recall")
+    p.add_argument("--tag", default="", help="Çıktı dosya adına eklenecek etiket")
     a = p.parse_args()
 
     root = Path(a.wider_root)
@@ -46,7 +49,8 @@ def main():
         random.Random(a.seed).shuffle(images)
         images = images[:a.limit]
 
-    det = get_detector(a.detector)
+    kw = {"score_threshold": a.score_threshold} if a.score_threshold is not None else {}
+    det = get_detector(a.detector, **kw)
     tp = fp = n_gt = 0
     bucket_hit = {b[0]: [0, 0] for b in BUCKETS}
     elapsed = 0.0
@@ -79,9 +83,9 @@ def main():
         "fps": len(images) / elapsed if elapsed else 0.0,
         "recall_by_size": {k: {"found": v[0], "total": v[1], "recall": v[0] / v[1] if v[1] else None}
                            for k, v in bucket_hit.items()},
-        "settings": {"iou": a.iou, "min_size": a.min_size, "limit": a.limit, "seed": a.seed},
+        "settings": {"score_threshold": a.score_threshold, "iou": a.iou, "min_size": a.min_size, "limit": a.limit, "seed": a.seed},
     }
-    out = ROOT / "results" / f"detection_eval_{a.detector}"
+    out = ROOT / "results" / f"detection_eval_{a.detector}{('_' + a.tag) if a.tag else ''}"
     out.with_suffix(".json").write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
     md = [f"# Tespit değerlendirmesi: {a.detector}", "",
           f"WIDER Face val, {len(images)} resim, {n_gt} yüz (IoU >= {a.iou}, <{a.min_size}px yüzler yok sayıldı)", "",
