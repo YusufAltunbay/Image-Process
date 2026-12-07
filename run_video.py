@@ -25,6 +25,10 @@ def main():
     a = p.parse_args()
 
     source = int(a.source) if a.source.isdigit() else a.source
+    if not a.output and not a.show:
+        a.show = True  # çıktı dosyası yoksa sonucu en azından ekranda göster
+    if a.show:
+        print("Pencere açılıyor... Çıkmak için pencere seçiliyken 'q' tuşuna basın.")
     anon = VideoAnonymizer(
         get_detector(a.detector),
         lambda img, boxes: anonymize(img, boxes, a.method, a.strength),
