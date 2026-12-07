@@ -27,6 +27,9 @@ def mosaic_region(region: np.ndarray, block_size: int = 16) -> np.ndarray:
     return to_dtype(means, region.dtype)
 
 
-def mosaic(img: np.ndarray, boxes, block_size: int = 16, expand: float = 0.0) -> np.ndarray:
-    """Görüntüdeki kutuları (x, y, w, h) mozaikler. expand: kutuyu oransal genişletir (0.2 = %20)."""
-    return apply_to_boxes(img, boxes, lambda r: mosaic_region(r, block_size), expand)
+def mosaic(img: np.ndarray, boxes, block_size: int = 16, expand: float = 0.0,
+           shape: str = "rect", feather: float = 0.0) -> np.ndarray:
+    """Görüntüdeki kutuları (x, y, w, h) mozaikler. expand: kutuyu oransal genişletir (0.2 = %20).
+
+    shape="rect"|"ellipse", feather: kenar yumuşatma (bkz. core.make_mask)."""
+    return apply_to_boxes(img, boxes, lambda r: mosaic_region(r, block_size), expand, shape, feather)

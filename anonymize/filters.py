@@ -128,11 +128,11 @@ _IMPLS = {
 
 
 def _make_method(name):
-    def method(img, boxes, strength=15, expand=0.0, impl="cv", **kw):
+    def method(img, boxes, strength=15, expand=0.0, impl="cv", shape="rect", feather=0.0, **kw):
         if impl not in _IMPLS[name]:
             raise ValueError(f"impl 'cv' veya 'manual' olmalı, gelen: {impl!r}")
         fn = _IMPLS[name][impl]
-        return apply_to_boxes(img, boxes, lambda r: fn(r, strength, **kw), expand)
+        return apply_to_boxes(img, boxes, lambda r: fn(r, strength, **kw), expand, shape, feather)
 
     method.__name__ = name
     method.__doc__ = f"{name} bulanıklaştırma. strength=çekirdek boyutu, impl='cv'|'manual'."
