@@ -11,6 +11,7 @@
 | Dosya | Kaynak | Lisans |
 |---|---|---|
 | `face_detection_yunet_2023mar.onnx` | [opencv_zoo / YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) | MIT |
+| `face_recognition_sface_2021dec.onnx` | [opencv_zoo / SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) | Apache-2.0 |
 | `haarcascade_frontalface_default.xml` | [OpenCV 4.x data/haarcascades](https://github.com/opencv/opencv/tree/4.x/data/haarcascades) | Intel License (OpenCV) |
 
 Modeller `python scripts/download_models.py` ile yeniden indirilebilir.

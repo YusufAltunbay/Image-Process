@@ -81,12 +81,13 @@ def test_adaptive_scales_with_box_size():
     b = out[40:110, 50:150]; assert (b[:14, :14] == b[0, 0]).all()
 
 
-def test_adaptive_matches_manual_per_box_and_overlap_uses_original():
+def test_adaptive_overlap_never_restores_original():
+    """Çakışan kutularda sonraki kutu önceki kutunun sansürünü açmaz (sıralı, çıktı üzerinde uygulanır)."""
     boxes = [(10, 10, 60, 60), (40, 40, 60, 60)]
     out = anonymize(IMG, boxes, "adaptive", 0.25, base="gaussian")
-    # Çakışmada ikinci kutu orijinalden hesaplanır (ilk kutunun sonucundan değil)
-    second = anonymize(IMG, [boxes[1]], "gaussian", 15)
-    assert (out[70:100, 70:100] == second[70:100, 70:100]).all()
+    only1 = anonymize(IMG, [boxes[0]], "adaptive", 0.25, base="gaussian")
+    assert (out[10:40, 10:70] == only1[10:40, 10:70]).all()      # yalnızca birinci kutuya ait bölge aynı
+    assert not (out[40:70, 40:70] == IMG[40:70, 40:70]).all()     # çakışma bölgesi anonim
 
 
 def test_adaptive_forwards_kwargs_and_validates():

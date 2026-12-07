@@ -5,6 +5,9 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import cv2
+import numpy as np
+
 
 def cv_safe_path(path) -> str:
     """ASCII yol döner: yol zaten ASCII ise aynen; değilse çalışma dizinine göreli yol (ASCII ise);
@@ -25,3 +28,12 @@ def cv_safe_path(path) -> str:
     if not dst.exists() or dst.stat().st_size != path.stat().st_size:
         shutil.copyfile(path, dst)
     return str(dst) if str(dst).isascii() else s
+
+
+def read_image(path):
+    """cv2.imread yerine: ASCII dışı yollarda (ör. 'Masaüstü') da çalışır. Okunamazsa None."""
+    try:
+        data = np.fromfile(str(path), np.uint8)
+    except OSError:
+        return None
+    return cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None

@@ -44,8 +44,9 @@ class YuNetFaceDetector(Detector):
         boxes = []
         for f in faces:
             x, y, bw, bh = (int(round(v)) for v in f[:4])
-            x, y = max(0, x), max(0, y)
-            bw, bh = min(bw, w - x), min(bh, h - y)
-            if bw > 0 and bh > 0:
-                boxes.append((x, y, bw, bh))
+            # Önce köşeleri kırp, sonra boyutu köşelerden türet (x<0 iken sağ kenar kaymasın).
+            x1, y1 = max(0, x), max(0, y)
+            x2, y2 = min(w, x + bw), min(h, y + bh)
+            if x2 > x1 and y2 > y1:
+                boxes.append((x1, y1, x2 - x1, y2 - y1))
         return boxes

@@ -19,7 +19,7 @@ def clip_box(box, shape, expand: float = 0.0):
     """Kutuyu oransal genişletip görüntü sınırlarına kırpar. (x1, y1, x2, y2) döner."""
     H, W = shape[:2]
     x, y, w, h = (int(round(v)) for v in box)
-    dx, dy = int(w * expand / 2), int(h * expand / 2)
+    dx, dy = int(round(w * expand / 2)), int(round(h * expand / 2))  # detection.boxes.expand_box ile aynı
     return max(0, x - dx), max(0, y - dy), min(W, x + w + dx), min(H, y + h + dy)
 
 
@@ -84,7 +84,8 @@ def apply_to_boxes(img: np.ndarray, boxes, region_fn, expand: float = 0.0,
     """Her kutudaki bölgeye region_fn(region) uygular.
 
     region_fn, aynı şekil ve dtype'ta bir dizi döndürmelidir ve yalnızca kutunun kendi
-    piksellerini görür (kutu dışından piksel sızmaz).
+    piksellerini görür (kutu dışından piksel sızmaz). Kutular sırayla uygulanır; çakışmada hiçbir
+    kutu önceki kutunun anonimleştirdiği pikselleri orijinale döndürmez.
     shape: 'rect' veya 'ellipse' (elips köşeleri orijinal kalır; tam kapatma için expand kullanın).
     feather: kutunun kısa kenarına oranla kenar yumuşatma; yalnızca DIŞARI doğrudur, şeklin içi
              tamamen anonim kalır. Yumuşatma kutunun etrafında feather*kısa kenar kadar pay değiştirir
@@ -107,15 +108,17 @@ def apply_to_boxes(img: np.ndarray, boxes, region_fn, expand: float = 0.0,
             continue
         r = feather_radius(bw, bh, feather)
         px1, py1, px2, py2 = max(0, x1 - r), max(0, y1 - r), min(W, x2 + r), min(H, y2 + r)
-        patch = img[py1:py2, px1:px2]
         oy, ox = y1 - py1, x1 - px1
-        mos = patch.copy()
+        mos = img[py1:py2, px1:px2].copy()
         mos[oy:oy + bh, ox:ox + bw] = processed
         if r > 0:
             mos = _extend_edges(mos, oy, ox, bh, bw)
         alpha = _outward_feather(shape_mask(py2 - py1, px2 - px1, shape, oy, ox, bh, bw), r)
         if img.ndim == 3:
             alpha = alpha[..., None]
-        blended = alpha * mos.astype(np.float32) + (1 - alpha) * patch.astype(np.float32)
+        # Arka plan ORİJİNAL değil, o ana kadarki çıktıdır: çakışan kutularda elips köşeleri/yumuşatma payı
+        # önceki kutunun anonimleştirilmiş pikselleriyle karışır, orijinal yüz geri yazılmaz.
+        bg = out[py1:py2, px1:px2]
+        blended = alpha * mos.astype(np.float32) + (1 - alpha) * bg.astype(np.float32)
         out[py1:py2, px1:px2] = to_dtype(blended, img.dtype)
     return out

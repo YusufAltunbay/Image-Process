@@ -1,5 +1,5 @@
 """Uyarlanabilir şiddet: bölge boyutuna göre çekirdek/blok boyutunu seçer."""
-from .core import affected_rect, clip_box
+from .core import clip_box
 
 
 def adaptive(img, boxes, strength=0.2, base="gaussian", expand=0.0, min_strength=3, **kwargs):
@@ -14,14 +14,13 @@ def adaptive(img, boxes, strength=0.2, base="gaussian", expand=0.0, min_strength
         raise ValueError(f"Geçersiz base: {base!r}. Seçenekler: {[m for m in METHODS if m != 'adaptive']}")
     if strength <= 0:
         raise ValueError("strength > 0 olmalı")
-    out = img.copy()
+    out = img
     for box in boxes:
         x1, y1, x2, y2 = clip_box(box, img.shape, expand)
         if x2 <= x1 or y2 <= y1:
             continue
         k = max(int(min_strength), int(round(strength * min(x2 - x1, y2 - y1))))
-        res = METHODS[base](img, [box], k, expand=expand, **kwargs)
-        # Dışa yumuşatma kutunun etrafında pay değiştirir: o payı da kopyala.
-        ax1, ay1, ax2, ay2 = affected_rect(box, img.shape, expand, kwargs.get("feather", 0.0))
-        out[ay1:ay2, ax1:ax2] = res[ay1:ay2, ax1:ax2]
-    return out
+        # Kutular sırayla ve o ana kadarki ÇIKTI üzerinde uygulanır (çakışmada önceki sansür geri açılmaz;
+        # her çağrı kopya döndürdüğü için girdi görüntü değişmez).
+        out = METHODS[base](out, [box], k, expand=expand, **kwargs)
+    return out if out is not img else img.copy()

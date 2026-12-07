@@ -18,12 +18,12 @@ import sys
 import time
 from pathlib import Path
 
-import cv2
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from detection import get_detector  # noqa: E402
+from detection.paths import read_image  # noqa: E402
 from evaluation.detection_metrics import match_with_ignore  # noqa: E402
 from evaluation.wider import parse_wider_annotations, split_gt  # noqa: E402
 
@@ -44,6 +44,10 @@ def main():
     a = p.parse_args()
 
     root = Path(a.wider_root)
+    ann = root / "wider_face_split" / "wider_face_val_bbx_gt.txt"
+    if not ann.exists():
+        p.error(f"WIDER FACE doğrulama kümesi bulunamadı: {ann}. --wider-root ile veri klasörünü verin "
+                "(beklenen: <kök>/wider_face_split/wider_face_val_bbx_gt.txt ve <kök>/WIDER_val/images/).")
     images = parse_wider_annotations(root / "wider_face_split" / "wider_face_val_bbx_gt.txt")
     if a.limit:
         random.Random(a.seed).shuffle(images)
@@ -55,7 +59,7 @@ def main():
     bucket_hit = {b[0]: [0, 0] for b in BUCKETS}
     elapsed = 0.0
     for k, item in enumerate(images, 1):
-        img = cv2.imread(str(root / "WIDER_val" / "images" / item.path))
+        img = read_image(root / "WIDER_val" / "images" / item.path)  # imdecode: Unicode yol güvenli
         if img is None:
             print(f"okunamadı: {item.path}")
             continue
