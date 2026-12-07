@@ -1,0 +1,57 @@
+import cv2
+import numpy as np
+import pytest
+
+from detection import get_detector
+from detection.boxes import iou
+from detection.plate import CombinedDetector, PlateDetector
+
+
+def draw_plate(img, x, y, w, text="34 ABC 123"):
+    """Beyaz zemin, siyah çerçeve ve karakterlerle sentetik plaka çizer; gerçek kutuyu döner."""
+    h = int(w / 4.7)
+    cv2.rectangle(img, (x, y), (x + w, y + h), (240, 240, 240), -1)
+    cv2.rectangle(img, (x, y), (x + w, y + h), (20, 20, 20), max(1, h // 20))
+    cv2.rectangle(img, (x, y), (x + w // 12, y + h), (160, 60, 0), -1)  # TR mavi şerit
+    scale = h / 32
+    (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, max(1, int(scale * 2)))
+    cv2.putText(img, text, (x + w // 12 + (w - w // 12 - tw) // 2, y + (h + th) // 2),
+                cv2.FONT_HERSHEY_SIMPLEX, scale, (15, 15, 15), max(1, int(scale * 2.2)), cv2.LINE_AA)
+    return (x, y, w, h)
+
+
+def scene(width=1024, height=640, seed=0):
+    rng = np.random.default_rng(seed)
+    img = cv2.resize(rng.integers(40, 120, (8, 12, 3), dtype=np.uint8), (width, height), interpolation=cv2.INTER_CUBIC)
+    cv2.rectangle(img, (200, 250), (820, 520), (90, 30, 30), -1)  # araç gövdesi
+    return img
+
+
+@pytest.mark.parametrize("pw", [160, 240, 360])
+def test_detects_synthetic_plate(pw):
+    img = scene()
+    gt = draw_plate(img, 512 - pw // 2, 400, pw)
+    boxes = PlateDetector().detect(img)
+    assert any(iou(b, gt) > 0.4 for b in boxes), (gt, boxes)
+
+
+def test_no_plate_on_plain_scene():
+    assert PlateDetector().detect(scene()) == []
+
+
+def test_two_plates():
+    img = scene(1280, 720)
+    g1 = draw_plate(img, 150, 450, 220)
+    g2 = draw_plate(img, 850, 500, 200, "06 KL 4521")
+    boxes = PlateDetector().detect(img)
+    assert all(any(iou(b, g) > 0.4 for b in boxes) for g in (g1, g2)), boxes
+
+
+def test_combined_and_factory():
+    img = scene()
+    draw_plate(img, 400, 400, 240)
+    det = get_detector("plate")
+    assert det.detect(img)
+    comb = CombinedDetector(det, det)
+    assert len(comb.detect(img)) == 2 * len(det.detect(img))
+    assert comb.name == "plate+plate"
