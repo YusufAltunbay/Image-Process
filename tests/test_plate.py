@@ -50,7 +50,7 @@ def test_two_plates():
 def test_combined_and_factory():
     img = scene()
     draw_plate(img, 400, 400, 240)
-    det = get_detector("plate")
+    det = get_detector("plate-classic")
     assert det.detect(img)
     comb = CombinedDetector(det, det)
     assert len(comb.detect(img)) == 2 * len(det.detect(img))
@@ -66,7 +66,7 @@ def test_face_and_plate_together():
     img = cv2.copyMakeBorder(cv2.imread(str(root / "data" / "lena.jpg")), 0, 200, 0, 300, cv2.BORDER_CONSTANT,
                              value=(70, 70, 70))
     gt = draw_plate(img, 520, 560, 260)
-    boxes = get_detector("yunet+plate").detect(img)
+    boxes = get_detector("yunet+plate-classic").detect(img)
     assert any(iou(b, gt) > 0.4 for b in boxes)
     assert any(200 < b[0] + b[2] / 2 < 360 and 180 < b[1] + b[3] / 2 < 400 for b in boxes)  # yüz
 
@@ -83,3 +83,28 @@ def test_real_plates(name):
     boxes = PlateDetector().detect(img)
     cx, cy = gt[0] + gt[2] / 2, gt[1] + gt[3] / 2
     assert any(b[0] <= cx <= b[0] + b[2] and b[1] <= cy <= b[1] + b[3] for b in boxes), boxes
+
+
+@pytest.mark.parametrize("name", ["Turkisches_Autokennzeichen_von_Erzurum_.jpg", "Fiat_Palio_in_Pendik_2026.jpg",
+                                  "1962_Impala_in_Turkish_wedding.jpg", "Skoda_Kodiaq_in_Pendik.jpg",
+                                  "Citroen_C5_blue_Pendik.jpg", "Mercedes_Benz_MB800_TR_.jpg", "Dolmus_in_Kusadas.jpg"])
+def test_yolo_finds_real_plates(name):
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    if not (root / "models" / "yolo-v9-t-640-license-plates-end2end.onnx").exists():
+        pytest.skip("YOLO plaka modeli yok")
+    img = cv2.imread(str(root / "data" / "plates" / name))
+    gt = json.loads((root / "data" / "plates" / "labels.json").read_text(encoding="utf-8"))[name][0]
+    cx, cy = gt[0] + gt[2] / 2, gt[1] + gt[3] / 2
+    boxes = get_detector("plate").detect(img)
+    assert any(b[0] <= cx <= b[0] + b[2] and b[1] <= cy <= b[1] + b[3] for b in boxes), boxes
+    assert get_detector("plate").name == "plate"
+
+
+def test_yolo_no_plate_on_face_photo():
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    if not (root / "models" / "yolo-v9-t-640-license-plates-end2end.onnx").exists():
+        pytest.skip("YOLO plaka modeli yok")
+    assert get_detector("plate").detect(cv2.imread(str(root / "data" / "lena.jpg"))) == []

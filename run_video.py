@@ -17,7 +17,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--source", default="0", help="Video yolu veya kamera indeksi")
     p.add_argument("--output", default=None)
-    p.add_argument("--detector", default="yunet", choices=["yunet", "haar", "plate", "yunet+plate"],
+    p.add_argument("--detector", default="yunet", choices=["yunet", "haar", "plate", "plate-classic", "yunet+plate", "yunet+plate-classic"],
                    help="yunet+plate: yüzler ve plakalar birlikte")
     p.add_argument("--score-threshold", type=float, default=0.45, help="YuNet güven eşiği")
     p.add_argument("--method", default="mosaic")

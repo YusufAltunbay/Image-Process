@@ -14,6 +14,9 @@ MODELS = {
         "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
     "face_recognition_sface_2021dec.onnx":
         "https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx",
+    # open-image-models (MIT): https://github.com/ankandrew/open-image-models
+    "yolo-v9-t-640-license-plates-end2end.onnx":
+        "https://github.com/ankandrew/open-image-models/releases/download/assets/yolo-v9-t-640-license-plates-end2end.onnx",
 }
 
 

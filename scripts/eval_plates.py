@@ -1,11 +1,12 @@
 """Plaka tespitçisini data/plates/ üzerindeki elle etiketli plakalarla ve WIDER Face'teki
 yanlış alarmlarla değerlendirir.
 
-Kullanım:  python scripts/eval_plates.py [--wider 200]
-Çıktı: results/plate_eval.md ve results/plate_eval.jpg (kırmızı: tespit, yeşil: etiket)
+Kullanım:  python scripts/eval_plates.py [--detector plate|plate-classic] [--wider 200]
+Çıktı: results/plate_eval_<tespitçi>.md ve .jpg (kırmızı: tespit, yeşil: etiket),
+       results/plate_eval_<tespitçi>_test.jpg (ayrı test seti, etiketsiz: gözle kontrol için)
 
-Not: Eşikler aynı 7 plakaya bakılarak ayarlandı; bu bir eğitim/test ayrımı değildir.
-Gerçek başarı için ayarlamada kullanılmamış yeni plaka fotoğraflarıyla ölçülmelidir.
+Not: Klasik yöntemin eşikleri data/plates/ üzerindeki 7 plakaya bakılarak ayarlandı; orada sonucu
+iyimserdir. data/plates_test/ ayarlamada hiç kullanılmadı.
 """
 import argparse
 import json
@@ -21,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from detection.boxes import iou  # noqa: E402
-from detection.plate import PlateDetector  # noqa: E402
+from detection import get_detector  # noqa: E402
 
 
 def covers(det, gt):
@@ -33,10 +34,12 @@ def covers(det, gt):
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--detector", default="plate", choices=["plate", "plate-classic"])
     p.add_argument("--wider", type=int, default=200, help="Yanlış alarm için WIDER resim sayısı (0 = atla)")
     a = p.parse_args()
     labels = json.loads((ROOT / "data" / "plates" / "labels.json").read_text(encoding="utf-8"))
-    det = PlateDetector()
+    det = get_detector(a.detector)
+    tag = a.detector.replace("-", "_")
 
     rows, tiles, hit, total, extra = [], [], 0, 0, 0
     for name in sorted(labels):
@@ -55,8 +58,25 @@ def main():
         tiles.append(cv2.copyMakeBorder(t, 0, 360 - t.shape[0], 0, 0, cv2.BORDER_CONSTANT))
     while len(tiles) % 4:
         tiles.append(np.zeros_like(tiles[0]))
-    cv2.imwrite(str(ROOT / "results" / "plate_eval.jpg"),
+    cv2.imwrite(str(ROOT / "results" / f"plate_eval_{tag}.jpg"),
                 np.vstack([np.hstack(tiles[i:i + 4]) for i in range(0, len(tiles), 4)]))
+
+    # Ayrı test seti (etiketsiz): kutu çıkan resim sayısı + gözle kontrol görseli
+    test_files = sorted((ROOT / "data" / "plates_test").glob("*.jpg"))
+    tiles, n_any = [], 0
+    for f in test_files:
+        img = cv2.imread(str(f))
+        boxes = det.detect(img)
+        n_any += bool(boxes)
+        for x, y, w, h in boxes:
+            cv2.rectangle(img, (x, y), (x + w, y + h), (0, 0, 255), max(3, img.shape[1] // 200))
+        t = cv2.resize(img, (400, int(400 * img.shape[0] / img.shape[1])))[:300]
+        tiles.append(cv2.copyMakeBorder(t, 0, 300 - t.shape[0], 0, 0, cv2.BORDER_CONSTANT))
+    if tiles:
+        while len(tiles) % 4:
+            tiles.append(np.zeros_like(tiles[0]))
+        cv2.imwrite(str(ROOT / "results" / f"plate_eval_{tag}_test.jpg"),
+                    np.vstack([np.hstack(tiles[i:i + 4]) for i in range(0, len(tiles), 4)]))
 
     wider_line = ""
     if a.wider:
@@ -66,14 +86,16 @@ def main():
         n_fp = sum(len(det.detect(cv2.imread(str(f)))) > 0 for f in fs[:a.wider])
         ms = 1000 * (time.perf_counter() - t0) / max(1, min(a.wider, len(fs)))
         wider_line = (f"- WIDER Face (plaka etiketi yok, {min(a.wider, len(fs))} rastgele resim): "
-                      f"**{n_fp}** resimde en az bir kutu. Çoğu tabela/yazıdır. Ortalama {ms:.0f} ms/resim.")
+                      f"**{n_fp}** resimde en az bir kutu. Ortalama {ms:.0f} ms/resim.")
 
-    md = ["# Plaka tespiti değerlendirmesi", "",
+    md = [f"# Plaka tespiti değerlendirmesi: `{a.detector}`", "",
           f"- Etiketli plakalar (`data/plates/`, Wikimedia Commons): **{hit}/{total}** bulundu, "
           f"etiket dışı fazladan kutu: {extra} (etiketlenmemiş gerçek plakalar da dahil olabilir)",
-          wider_line, "- Eşikler aynı fotoğraflara bakılarak ayarlandı: sonuç iyimserdir.", "",
-          "| Görüntü | Bulunan | Fazladan |", "|---|---|---|", *rows, "", "![](plate_eval.jpg)"]
-    (ROOT / "results" / "plate_eval.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+          f"- Ayrı test seti (`data/plates_test/`, ayarlamada kullanılmadı, etiketsiz): {n_any}/{len(test_files)} "
+          f"resimde en az bir kutu. Doğruluğu `plate_eval_{tag}_test.jpg` üzerinde gözle kontrol edin.",
+          wider_line, "", "| Görüntü | Bulunan | Fazladan |", "|---|---|---|", *rows, "",
+          f"![](plate_eval_{tag}.jpg)", f"![](plate_eval_{tag}_test.jpg)"]
+    (ROOT / "results" / f"plate_eval_{tag}.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md[:5]))
 
 

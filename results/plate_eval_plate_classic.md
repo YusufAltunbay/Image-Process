@@ -1,8 +1,8 @@
-# Plaka tespiti değerlendirmesi
+# Plaka tespiti değerlendirmesi: `plate-classic`
 
 - Etiketli plakalar (`data/plates/`, Wikimedia Commons): **7/7** bulundu, etiket dışı fazladan kutu: 4 (etiketlenmemiş gerçek plakalar da dahil olabilir)
-- WIDER Face (plaka etiketi yok, 200 rastgele resim): **54** resimde en az bir kutu. Çoğu tabela/yazıdır. Ortalama 154 ms/resim.
-- Eşikler aynı fotoğraflara bakılarak ayarlandı: sonuç iyimserdir.
+- Ayrı test seti (`data/plates_test/`, ayarlamada kullanılmadı, etiketsiz): 3/14 resimde en az bir kutu. Doğruluğu `plate_eval_plate_classic_test.jpg` üzerinde gözle kontrol edin.
+- WIDER Face (plaka etiketi yok, 200 rastgele resim): **54** resimde en az bir kutu. Ortalama 226 ms/resim.
 
 | Görüntü | Bulunan | Fazladan |
 |---|---|---|
@@ -17,4 +17,5 @@
 | Skoda_Kodiaq_in_Pendik.jpg | 1/1 | 0 |
 | Turkisches_Autokennzeichen_von_Erzurum_.jpg | 1/1 | 0 |
 
-![](plate_eval.jpg)
+![](plate_eval_plate_classic.jpg)
+![](plate_eval_plate_classic_test.jpg)
