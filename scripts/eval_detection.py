@@ -39,7 +39,7 @@ def main():
     p.add_argument("--iou", type=float, default=0.5)
     p.add_argument("--min-size", type=int, default=10, help="Bundan küçük yüzler yok sayılır")
     p.add_argument("--score-threshold", type=float, default=None,
-                   help="YuNet güven eşiği (varsayılan 0.6). Düşük eşik = daha yüksek recall")
+                   help="YuNet güven eşiği (varsayılan 0.45). Düşük eşik = daha yüksek recall")
     p.add_argument("--tag", default="", help="Çıktı dosya adına eklenecek etiket")
     a = p.parse_args()
 
