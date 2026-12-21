@@ -1,7 +1,8 @@
 """YOLO (COCO) ile nesne tespiti — açık bilgisayar / ekran sansürü için.
 
-COCO sınıflarından `laptop`, `tv` (masaüstü monitörler bu sınıfa girer) ve istenirse
-`cell phone` bulunur. Model ONNX olarak `onnxruntime` ile çalışır; ultralytics gerekmez.
+COCO sınıflarından `laptop`, `tv` (masaüstü monitörler bu sınıfa girer) ve `cell phone` (telefon,
+çoğu tablet) bulunur. Cihaz kutusunun içinde yalnızca ekran bölgesi döndürülür (`screen_only=True`,
+bkz. detection/screen.py); taban, klavye ve monitör ayağı sansürlenmez. Model ONNX olarak `onnxruntime` ile çalışır; ultralytics gerekmez.
 Model dosyası: models/yolov8n.onnx  (scripts/export_yolo.py ile üretilir).
 
 COCO sınıfı "laptop" kapalı dizüstüleri de bulur; ekranın açık olup olmadığını ayırt etmez.
@@ -14,12 +15,13 @@ import numpy as np
 
 from .base import Box, Detector
 from .paths import cv_safe_path
+from .screen import find_screen, is_screen_like
 
 DEFAULT_MODEL = Path(__file__).resolve().parent.parent / "models" / "yolov8n.onnx"
 
 # COCO-80 sınıf numaraları
 COCO_IDS = {"tv": 62, "laptop": 63, "cell phone": 67}
-SCREEN_CLASSES = ("laptop", "tv")
+SCREEN_CLASSES = ("laptop", "tv", "cell phone")
 
 
 def letterbox(img: np.ndarray, size: int = 640):
@@ -35,8 +37,11 @@ def letterbox(img: np.ndarray, size: int = 640):
 
 
 def decode(output: np.ndarray, scale: float, pad: tuple[int, int], shape: tuple[int, int],
-           class_ids: tuple[int, ...], score_threshold: float = 0.35, nms_threshold: float = 0.45) -> list[Box]:
-    """YOLOv8 ham çıktısını (1, 4+nc, N) ya da (1, N, 4+nc) orijinal görüntü kutularına çevirir."""
+           class_ids: tuple[int, ...], score_threshold: float = 0.35, nms_threshold: float = 0.45,
+           return_classes: bool = False) -> list:
+    """YOLOv8 ham çıktısını (1, 4+nc, N) ya da (1, N, 4+nc) orijinal görüntü kutularına çevirir.
+
+    return_classes=True iken her eleman (kutu, sınıf_no) olur."""
     out = np.asarray(output)
     out = out[0] if out.ndim == 3 else out
     if out.shape[0] < out.shape[1]:  # (4+nc, N) -> (N, 4+nc)
@@ -60,12 +65,14 @@ def decode(output: np.ndarray, scale: float, pad: tuple[int, int], shape: tuple[
     rects = np.stack([x1, y1, x2 - x1, y2 - y1], axis=1)
     idx = cv2.dnn.NMSBoxes(rects.tolist(), best[keep].astype(float).tolist(), score_threshold, nms_threshold)
     boxes = []
+    cls_of = np.asarray(class_ids)[scores[keep].argmax(axis=1)]
     for i in np.asarray(idx).reshape(-1):
         x, y, ww, hh = rects[i]
         xi, yi = int(np.floor(x)), int(np.floor(y))
         xe, ye = int(np.ceil(x + ww)), int(np.ceil(y + hh))
         if xe > xi and ye > yi:
-            boxes.append((xi, yi, xe - xi, ye - yi))
+            box = (xi, yi, xe - xi, ye - yi)
+            boxes.append((box, int(cls_of[i])) if return_classes else box)
     return boxes
 
 
@@ -85,12 +92,14 @@ class YoloDetector(Detector):
     name = "screen"
 
     def __init__(self, model_path: str | Path = DEFAULT_MODEL, classes=SCREEN_CLASSES,
-                 score_threshold: float = 0.35, nms_threshold: float = 0.45, imgsz: int = 640, session=None):
+                 score_threshold: float = 0.35, nms_threshold: float = 0.45, imgsz: int = 640, session=None,
+                 screen_only: bool = True):
         unknown = [c for c in classes if c not in COCO_IDS]
         if unknown:
             raise ValueError(f"Desteklenmeyen sınıf: {unknown}. Seçenekler: {sorted(COCO_IDS)}")
         self.class_ids = tuple(COCO_IDS[c] for c in classes)
         self.score_threshold, self.nms_threshold, self.imgsz = score_threshold, nms_threshold, imgsz
+        self.screen_only = screen_only
         if session is None:
             model_path = Path(model_path)
             if not model_path.exists():
@@ -109,4 +118,10 @@ class YoloDetector(Detector):
         canvas, scale, pad = letterbox(img[..., :3], self.imgsz)
         blob = canvas[..., ::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255.0
         out = self.session.run(None, {self._input: np.ascontiguousarray(blob)})[0]
-        return decode(out, scale, pad, img.shape[:2], self.class_ids, self.score_threshold, self.nms_threshold)
+        dets = decode(out, scale, pad, img.shape[:2], self.class_ids, self.score_threshold, self.nms_threshold,
+                      return_classes=True)
+        if not self.screen_only:
+            return [b for b, _ in dets]
+        names = {v: k for k, v in COCO_IDS.items()}
+        # yassı/uzun kutular (monitör ayağı, kaide, klavye) ekran değildir; kalanlarda yalnızca ekran bölgesi alınır
+        return [find_screen(img, b, names[c]) for b, c in dets if is_screen_like(b)]
