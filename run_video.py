@@ -21,6 +21,12 @@ def main():
     p.add_argument("--detector", default="yunet", choices=["yunet", "haar", "plate", "plate-fast", "plate-classic",
                                                                 "yunet+plate", "yunet+plate-fast", "yunet+plate-classic"],
                    help="yunet+plate: yüzler ve plakalar birlikte; -fast: tek geçiş, daha hızlı")
+    p.add_argument("--exempt", nargs="+", metavar="FOTO", default=None,
+                   help="Bu kişiyi sansürleme: referans fotoğraf(lar) (kalan herkes sansürlenir). YuNet gerekir")
+    p.add_argument("--exempt-same-person", action="store_true",
+                   help="--exempt fotoğrafları AYNI kişinin (varsayılan: her fotoğraf ayrı kişi, hepsi açık bırakılır)")
+    p.add_argument("--exempt-threshold", type=float, default=0.40,
+                   help="Kişi eşleşme eşiği (kosinüs; yüksek = daha temkinli, daha az yüz açık kalır)")
     p.add_argument("--screens", action="store_true",
                    help="Açık bilgisayar/monitör (laptop, tv) kutularını da sansürle (models/yolov8n.onnx gerekir)")
     p.add_argument("--score-threshold", type=float, default=0.45, help="YuNet güven eşiği")
@@ -60,7 +66,22 @@ def main():
     try:
         detector = get_detector(a.detector + ("+screen" if a.screens else ""),
                                 **({"score_threshold": a.score_threshold} if "yunet" in a.detector else {}))
-    except FileNotFoundError as e:
+        if a.exempt:
+            from detection.identity import FaceMatcher, exempt_detector
+            from detection.paths import read_image
+            from detection.yunet import YuNetFaceDetector
+            matcher = FaceMatcher(YuNetFaceDetector())
+            for i, path in enumerate(a.exempt):
+                ref = read_image(path)
+                if ref is None:
+                    p.error(f"Referans fotoğraf okunamadı: {path}")
+                try:
+                    n, _ = matcher.add_reference(ref, 0 if a.exempt_same_person else i)
+                except ValueError as e:
+                    p.error(f"{path}: {e}")
+                print(f"Referans: {path} ({n} yüz{', en büyüğü alındı' if n > 1 else ''})")
+            detector = exempt_detector(detector, matcher, threshold=a.exempt_threshold)
+    except (FileNotFoundError, ValueError) as e:
         p.error(str(e))
     anon = VideoAnonymizer(
         detector,

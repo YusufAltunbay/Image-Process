@@ -31,22 +31,34 @@ class YuNetFaceDetector(Detector):
                                              score_threshold, nms_threshold, top_k)
         self._size = None
 
-    def detect(self, img: np.ndarray) -> list[Box]:
-        if img.ndim == 2:
-            img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    def detect_rows(self, img: np.ndarray) -> list[np.ndarray]:
+        """Ham YuNet satırları: [x, y, w, h, 5 landmark (x, y), skor] (15 değer, orijinal koordinatlarda).
+
+        Landmark'lar yüz tanıma hizalaması (FaceRecognizerSF.alignCrop) için gerekir.
+        """
+        if img.ndim == 2 or img.shape[2] == 1:
+            img = cv2.cvtColor(img.reshape(img.shape[:2]), cv2.COLOR_GRAY2BGR)
+        elif img.shape[2] > 3:
+            img = np.ascontiguousarray(img[..., :3])   # BGRA -> BGR
         h, w = img.shape[:2]
         if self._size != (w, h):  # giriş boyutu değişince ağı güncelle
             self.net.setInputSize((w, h))
             self._size = (w, h)
         _, faces = self.net.detect(img)
-        if faces is None:
-            return []
-        boxes = []
-        for f in faces:
-            x, y, bw, bh = (int(round(v)) for v in f[:4])
-            # Önce köşeleri kırp, sonra boyutu köşelerden türet (x<0 iken sağ kenar kaymasın).
-            x1, y1 = max(0, x), max(0, y)
-            x2, y2 = min(w, x + bw), min(h, y + bh)
-            if x2 > x1 and y2 > y1:
-                boxes.append((x1, y1, x2 - x1, y2 - y1))
-        return boxes
+        return [] if faces is None else list(faces)
+
+    @staticmethod
+    def row_box(row: np.ndarray, w: int, h: int) -> Box | None:
+        """Ham satırdan görüntüye kırpılmış (x, y, w, h) kutusu; geçersizse None."""
+        if not np.isfinite(np.asarray(row[:4], dtype=np.float64)).all():
+            return None
+        x, y, bw, bh = (int(round(v)) for v in row[:4])
+        # Önce köşeleri kırp, sonra boyutu köşelerden türet (x<0 iken sağ kenar kaymasın).
+        x1, y1 = max(0, x), max(0, y)
+        x2, y2 = min(w, x + bw), min(h, y + bh)
+        return (x1, y1, x2 - x1, y2 - y1) if x2 > x1 and y2 > y1 else None
+
+    def detect(self, img: np.ndarray) -> list[Box]:
+        h, w = img.shape[:2]
+        boxes = (self.row_box(f, w, h) for f in self.detect_rows(img))
+        return [b for b in boxes if b is not None]
