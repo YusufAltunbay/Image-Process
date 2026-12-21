@@ -1,6 +1,6 @@
 # Frontend planı
 
-Dal: `feature/frontend`. Durum: adım 1–6 tamam (fotoğraf, video, canlı kamera), sırada sonuçlar ekranı.
+Dal: `feature/frontend`. Durum: adım 1–6 ve kişi seçme tamam, sırada sonuçlar ekranı.
 
 ## 1. Amaç
 
@@ -81,17 +81,16 @@ Tespit fotoğraf başına bir kez çalışır (plaka ~0,3 sn); şiddet değişin
 **Gizlilik:** sunucu yalnızca `localhost`'u dinler, dışarıdan yazı tipi/betik yüklenmez, fotoğraflar diske yazılmaz,
 videonun geçici dosyaları iş bitince silinir.
 
-## 6. Ersin'le ortak nokta: kişi seçerek sansür
+## 6. Ersin'le ortak nokta: kişi seçerek sansür (bağlandı)
 
-Arayüzde her kutunun "sansürle / açık bırak" durumu olacak. Ersin'in kodunun arayüze vermesi gereken tek şey,
-hangi yüz kutularının referans kişiye ait olduğu. Önerilen imza:
+Ersin'in `detection/identity.py` kodu (PR #12) `web/people.py` üzerinden kullanılır. Sağ paneldeki "Kim açık kalsın?"
+bölümünden referans fotoğraf eklenir. Fotoğrafta tanınan yüzün kutusu açık gelir ve tıklanarak yine kapatılabilir;
+video ve canlı kamerada tanınan yüz doğrudan atlanır. Tanıma hata verirse bütün yüzler kapalı kalır.
 
-```python
-match_person(img, face_boxes, reference_img) -> list[bool]   # face_boxes ile aynı sırada
-```
-
-Hazır olunca sağ panele "Bu kişiyi açık bırak" (referans fotoğraf yükleme) eklenir. O gelene kadar kutuya
-tıklayarak elle yapılır; yani birbirimizi beklemeyiz.
+| Uç | İş |
+|---|---|
+| `GET/POST/PUT /api/people`, `DELETE /api/people/{id}` | Kişileri listeleme, ekleme, eşik ve "hepsi aynı kişi" ayarı, silme |
+| `POST /api/images/{id}/match` | Fotoğrafta tanınan yüz kutuları |
 
 ## 7. Adımlar
 
@@ -104,7 +103,7 @@ Her adım ayrı commit, sonunda çalışan bir şey olur.
 5. Video ekranı.
 6. Canlı kamera.
 7. Sonuçlar ekranı.
-8. Ersin'in kişi seçme özelliğini bağlama, sunum provası, README.
+8. Ersin'in kişi seçme özelliğini bağlama (tamam), sunum provası, README.
 
 Vakit daralırsa 1–4 tek başına sunulabilir; video ve kamera için `app.py` kullanılır.
 

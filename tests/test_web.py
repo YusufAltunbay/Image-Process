@@ -354,11 +354,123 @@ def test_live_face_stays_covered_when_detector_blinks():
     s = LiveSession.__new__(LiveSession)
     s._detect = lambda kinds, f: results.pop(0)
     results[:] = [[("face", box)]] + [[]] * (HOLD_FRAMES + 1)
-    tracks = s._faces([], img, None)
+    tracks, _ = s._faces([], img, None)
     moved = np.roll(img, 12, axis=1)
-    tracks = s._faces(tracks, moved, img)
+    tracks, _ = s._faces(tracks, moved, img)
     assert abs(tracks[0].box[0] - 212) <= 2                   # kaçan yüz takip edilir
     for _ in range(HOLD_FRAMES - 1):
-        tracks = s._faces(tracks, moved, moved)
+        tracks, _ = s._faces(tracks, moved, moved)
         assert len(tracks) == 1
-    assert s._faces(tracks, moved, moved) == []               # sonsuza dek kalmaz
+    assert s._faces(tracks, moved, moved)[0] == []               # sonsuza dek kalmaz
+
+
+# ---- açık kalacak kişiler
+@pytest.fixture
+def no_people():
+    yield
+    for p in client.get("/api/people").json()["people"]:
+        client.delete(f"/api/people/{p['id']}")
+    client.put("/api/people", json={"threshold": 0.4, "same_person": False})
+
+
+def _add_person(img):
+    return client.post("/api/people?name=ben.png", content=cv2.imencode(".png", img)[1].tobytes())
+
+
+def _lena_and_messi():
+    lena, messi = (cv2.imread(str(ROOT / "data" / f)) for f in ("lena.jpg", "messi5.jpg"))
+    return lena, np.hstack([lena, cv2.resize(messi, None, fx=512 / messi.shape[0], fy=512 / messi.shape[0])])
+
+
+def test_people_photo_match_opens_only_that_face(no_people):
+    lena, group = _lena_and_messi()
+    im = _upload(group)
+    faces = [b for b in client.post(f"/api/images/{im['id']}/detect").json()["boxes"] if b["kind"] == "face"]
+    assert len(faces) >= 2 and client.post(f"/api/images/{im['id']}/match").json() == []   # kişi yokken herkes kapalı
+    p = _add_person(lena[:, ::-1]).json()["people"]
+    assert len(p) == 1 and p[0]["faces"] == 1 and p[0]["thumb"].startswith("data:image/jpeg") and "ref" not in p[0]
+    m = client.post(f"/api/images/{im['id']}/match").json()
+    assert len(m) == 1 and m[0]["person"] == 0 and m[0]["x"] < 512
+    assert {k: m[0][k] for k in "xywh"} in [{k: f[k] for k in "xywh"} for f in faces]      # kutular detect ile birebir aynı
+    client.delete(f"/api/people/{p[0]['id']}")
+    assert client.post(f"/api/images/{im['id']}/match").json() == []
+
+
+def test_people_bad_reference_and_settings(no_people):
+    r = _add_person(np.full((200, 200, 3), 120, np.uint8))
+    assert r.status_code == 422 and "yüz bulunamadı" in r.json()["detail"]
+    assert client.post("/api/people", content=b"degil").status_code == 422
+    assert client.get("/api/people").json()["people"] == []
+    assert client.put("/api/people", json={"threshold": 0.1, "same_person": False}).status_code == 422
+    lena, group = _lena_and_messi()
+    _add_person(group)
+    _add_person(lena)
+    im = _upload(lena[:, ::-1])
+    client.put("/api/people", json={"threshold": 0.7, "same_person": True})
+    assert server.people.build().matcher.owner == [0, 0] and server.people.build().threshold == 0.7
+    assert len(client.post(f"/api/images/{im['id']}/match").json()) <= 1
+
+
+def test_people_video_leaves_person_open(no_people, tmp_path):
+    lena, group = _lena_and_messi()
+    path = tmp_path / "v.mp4"
+    w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10, (group.shape[1], group.shape[0]))
+    for _ in range(6):
+        w.write(group)
+    w.release()
+    _add_person(lena)
+    im = _upload(group)
+    faces = [b for b in client.post(f"/api/images/{im['id']}/detect").json()["boxes"] if b["kind"] == "face"]
+    other = max((b for b in faces if b["x"] > 512), key=lambda b: b["w"])
+    v = client.post("/api/videos?name=v.mp4", content=path.read_bytes()).json()
+    client.post(f"/api/videos/{v['id']}/process", json={"kinds": ["face"], "method": "median", "strength": 41, "detect_every": 2})
+    assert _wait(v["id"])["state"] == "done"
+    out = tmp_path / "o.mp4"
+    out.write_bytes(client.get(f"/api/videos/{v['id']}/result").content)
+    diff = cv2.absdiff(_frames(out)[-1], group)
+    x, y, bw, bh = (other[k] for k in "xywh")
+    assert diff[y:y + bh, x:x + bw].mean() > 2 * diff[270:350, 240:330].mean()
+
+
+def test_people_live_added_and_removed_while_running(no_people, fake_camera):
+    sid = client.post("/api/live", json=LIVE).json()["id"]
+    info = json.loads(_live_frame(sid).headers["X-Result"])
+    assert info["counts"]["face"] == 1 and info["people"] == []
+
+    def until(ok):
+        n = info["n"]
+        for _ in range(200):
+            i = json.loads(_live_frame(sid, n).headers["X-Result"])
+            n = i["n"]
+            if ok(i):
+                return i
+        raise AssertionError(i)
+    p = _add_person(cv2.imread(str(ROOT / "data" / "lena.jpg"))).json()["people"][0]
+    i = until(lambda i: i["people"])
+    assert i["people"] == [0] and i["counts"]["face"] == 0    # eski sansür tanınan yüzün üstünde kalmaz
+    r = _live_frame(sid, i["n"], raw=True)
+    split = json.loads(r.headers["X-Result"])["split"]
+    assert cv2.absdiff(_jpg(r.content[:split]), _jpg(r.content[split:])).max() == 0
+    client.delete(f"/api/people/{p['id']}")
+    assert until(lambda i: not i["people"])["counts"]["face"] == 1 and fake_camera["open"] == 1
+
+
+def test_live_faces_reuse_identity_only_while_faces_stay_put(no_people, monkeypatch):
+    from web.people import REUSE_FRAMES, LiveFaces
+    lena, group = _lena_and_messi()
+    _add_person(lena)
+    detector = server.people.build()
+    calls, analyze = [], detector.analyze
+    monkeypatch.setattr(detector, "analyze", lambda img, reset=False: calls.append(1) or analyze(img, reset))
+    live = LiveFaces(detector)
+    first = live.analyze(lena)
+    assert first["exempt_people"] == [0] and not first["censor"]
+    for _ in range(REUSE_FRAMES):
+        assert live.analyze(np.roll(lena, 3, axis=1))["exempt_people"] == [0]
+    assert len(calls) == 1
+    live.analyze(lena)
+    assert len(calls) == 2                                    # belirli aralıkla yeniden tanır
+    r = live.analyze(group)                                   # yeni yüz geldi: beklemeden tanır ve kapatır
+    assert len(calls) == 3 and r["exempt_people"] == [0] and r["censor"]
+    live.analyze(np.roll(group, 200, axis=1))
+    assert len(calls) == 4                                    # yüzler yerinden oynadı

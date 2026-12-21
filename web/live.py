@@ -59,7 +59,10 @@ def _jpeg(img) -> bytes:
 
 
 class LiveSession:
-    """detect(kinds, img) -> [(tür, kutu)]; iki iş parçacığından farklı türlerle çağrılır."""
+    """detect(kinds, img) -> [(tür, kutu)]; iki iş parçacığından farklı türlerle çağrılır.
+
+    Açık kalacak kişinin yüzü ("open", kişi no) türüyle gelir: sansürlenmez, yalnızca bildirilir.
+    """
 
     def __init__(self, detect, source: int, mirror: bool, settings: dict):
         self.id = uuid.uuid4().hex
@@ -144,7 +147,7 @@ class LiveSession:
         while (item := self._next_camera(n)) is not None:
             n, frame = item
             s = self._settings
-            faces = self._faces(faces, frame, previous) if "face" in s["kinds"] else []
+            faces, known = self._faces(faces, frame, previous) if "face" in s["kinds"] else ([], [])
             result = self._slow_result
             if result is not used:
                 used = result
@@ -163,28 +166,34 @@ class LiveSession:
             avg, last = 0.95 * avg + 0.05 * (now - last) if shown > 2 else now - last, now
             with self._new:
                 if not self._stop.is_set():
-                    self._frame = (shown, out, frame, self._info(s, frame, tracks, 1 / max(avg, 1e-6)))
+                    self._frame = (shown, out, frame, self._info(s, frame, tracks, known, 1 / max(avg, 1e-6)))
                     self._new.notify_all()
 
-    def _faces(self, old: list[Track], frame, previous) -> list[Track]:
-        faces = [Track("face", b) for _, b in self._detect(["face"], frame)]
+    def _faces(self, old: list[Track], frame, previous) -> tuple[list[Track], list[int]]:
+        """(kapatılacak yüzler, bu karede tanınıp açık bırakılan kişilerin numaraları)"""
+        found = self._detect(["face"], frame)
+        faces = [Track("face", b) for k, b in found if k == "face"]
+        known = [(k[1], b) for k, b in found if k != "face"]
         missed = []
         for t in old:
             if t.age >= HOLD_FRAMES or any(_same(t.box, f.box) for f in faces):
+                continue
+            if any(iou(t.box, b) > 0.5 for _, b in known):  # kaçmadı, tanındı: eski sansür üstünde kalmasın
                 continue
             if t.tracker is None:
                 t = _start_track("face", t.box, previous)
             t.follow(frame)
             t.age += 1
             missed.append(t)
-        return faces + missed
+        return faces + missed, [who for who, _ in known]
 
     @staticmethod
-    def _info(s, frame, tracks, fps) -> dict:
+    def _info(s, frame, tracks, known, fps) -> dict:
         h, w = frame.shape[:2]
         faces = [expand_box(t.box, s["expand"], w, h) for t in tracks if t.kind == "face"]
         return {"width": w, "height": h, "fps": round(fps, 1),
                 "counts": {k: sum(t.kind == k for t in tracks) for k in s["kinds"]},
+                "people": known,
                 "protection": assess([b for b in faces if b], s["method"], s["strength"], **s["options"])}
 
     @property

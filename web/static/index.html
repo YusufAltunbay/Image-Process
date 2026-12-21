@@ -58,6 +58,16 @@
       <legend>Ne kapatılsın?</legend>
     </fieldset>
 
+    <fieldset id="people">
+      <legend>Kim açık kalsın?</legend>
+      <p id="peopleHelp">Fotoğrafını eklediğin kişi kapatılmaz, diğer yüzlerin hepsi kapatılır. Kişinin rızası olsun.</p>
+      <ul id="peopleList"></ul>
+      <label class="check" id="sameRow" hidden><input id="same" type="checkbox"> Hepsi aynı kişinin fotoğrafı</label>
+      <p id="peopleError" role="alert"></p>
+      <button id="addPerson" class="quiet">Kişi ekle</button>
+      <input id="personFile" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" multiple hidden>
+    </fieldset>
+
     <div class="group">
       <label class="field">Yöntem
         <select id="method"></select>
@@ -93,6 +103,10 @@
         </label>
         <label class="check"><input id="mirror" type="checkbox" checked> Ayna görüntüsü</label>
       </div>
+      <label class="field" id="thresholdRow" hidden><span class="row"><span>Kişi tanıma eşiği</span><output id="thresholdOut"></output></span>
+        <input id="threshold" type="range" min="0.3" max="0.7" step="0.01" value="0.4">
+        <span class="ends"><span>kolay tanır</span><span>emin olmadan açmaz</span></span>
+      </label>
       <label class="field"><span class="row"><span>Kutuyu büyüt</span><output id="expandOut"></output></span>
         <input id="expand" type="range" min="0" max="0.6" step="0.05" value="0.2">
       </label>

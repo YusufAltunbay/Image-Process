@@ -11,6 +11,8 @@ const kindOn = { face: true, plate: true, screen: true, manual: true };
 let video = null;
 // Canlı kamera: {id, n, last}. image yalnızca kare boyutunu taşır
 let live = null;
+// Açık kalacak kişiler (sunucuda, yalnızca bellekte). seen: şu anki görüntüde tanınanların numaraları, null: bakılmadı
+let people = { people: [], threshold: 0.4, same_person: false }, seen = null;
 let renderCtl = null, renderTimer = 0, loadSeq = 0, originalUrl = "", resultUrl = "";
 
 // ---------------------------------------------------------------- sunucu
@@ -69,6 +71,7 @@ async function open(request, { isVideo = false, keepVideo = false } = {}) {
     video = opened;
     if (!keepVideo) { stopVideo(); $("seek").value = 0; }
     boxes = [];
+    seen = null;
     searching = true;
     $("before").src = $("after").src = originalUrl;
     $("empty").hidden = true;
@@ -80,8 +83,10 @@ async function open(request, { isVideo = false, keepVideo = false } = {}) {
     status("Yüz, plaka ve ekran aranıyor…");
     const found = await (await api(`/api/images/${info.id}/detect`, { method: "POST" })).json();
     if (seq !== loadSeq) return;
-    searching = false;
     boxes = [...found.boxes.map((b) => ({ ...b, on: true })), ...boxes];   // arama sürerken çizilenler kalsın
+    await matchPeople();
+    if (seq !== loadSeq) return;
+    searching = false;
     const failed = Object.keys(found.errors).map((k) => KINDS[k].toLocaleLowerCase("tr"));
     if (failed.length) status(`Şunlar aranamadı: ${failed.join(", ")}. Gerekirse elle kutu çiz.`, true);
     else if (!found.boxes.length && video) status("Bu karede yüz, plaka veya ekran yok. Çubuğu kaydırıp başka bir kareye bak.");
@@ -140,7 +145,7 @@ function drawBoxes() {
       el.dataset.i = i;
       el.dataset.kind = b.kind;
       el.className = [b.on ? "" : "off", b.y < image.height * 0.08 ? "low" : "", b.x > image.width * 0.7 ? "right" : ""].join(" ").trim();
-      el.dataset.tip = b.kind === "manual" ? "Çizilen kutuyu sil" : `${KINDS[b.kind]}: ${b.on ? "açık bırak" : "kapat"}`;
+      el.dataset.tip = b.kind === "manual" ? "Çizilen kutuyu sil" : `${b.person != null ? `${b.person + 1}. kişi` : KINDS[b.kind]}: ${b.on ? "açık bırak" : "kapat"}`;
       el.setAttribute("aria-label", el.dataset.tip);
       Object.assign(el.style, {
         left: 100 * b.x / image.width + "%", top: 100 * b.y / image.height + "%",
@@ -153,14 +158,18 @@ function drawBoxes() {
 
 function drawKinds() {
   $("kinds").querySelectorAll(".kind").forEach((row) => {
-    if (live) { row.querySelector("b").textContent = live.counts?.[row.dataset.kind] ?? ""; return; }
+    if (live) {
+      const n = live.counts?.[row.dataset.kind], open = row.dataset.kind === "face" ? seen?.length : 0;
+      row.querySelector("b").textContent = open ? `${n ?? 0}/${(n ?? 0) + open}` : n ?? "";
+      return;
+    }
     const k = row.dataset.kind, all = boxes.filter((b) => b.kind === k), on = all.filter((b) => b.on).length;
     row.hidden = k === "manual" && !all.length;
     if (!(k in cfg.unavailable)) row.querySelector("b").textContent = !image ? "" : on === all.length ? all.length : `${on}/${all.length}`;
   });
 }
 
-function changed() { drawBoxes(); drawKinds(); scheduleRender(); }
+function changed() { drawBoxes(); drawKinds(); drawPeople(); scheduleRender(); }
 
 let drag = null, swallowClick = false;
 const at = (e) => {
@@ -260,7 +269,7 @@ function showProtection(p, method) {
   $("protection").dataset.level = p.level;
   $("verdict").textContent = text[0];
   $("why").textContent = text[1] + (p.measured || p.level === "none" || p.level === "never" ? "" : " Elips ve kenar yumuşatma deneyde ölçülmedi.");
-  const open = boxes.filter((b) => b.kind === "face" && !(b.on && kindOn.face)).length;
+  const open = live ? seen?.length ?? 0 : boxes.filter((b) => b.kind === "face" && !(b.on && kindOn.face)).length;
   if (video && p.level !== "none") $("why").textContent += " Yalnızca bu kareye bakıldı.";
   if (open) $("why").textContent += ` ${open} yüz açık bırakıldı.`;
   $("fix").hidden = !["weak", "never"].includes(p.level);
@@ -324,6 +333,99 @@ async function save() {
   }
 }
 
+// ---------------------------------------------------------------- açık kalacak kişiler
+// Tanınan yüzlerin sansürünü kaldırır. Elle değiştirilen kutulara, eşleşmesi değişmedikçe dokunmaz.
+async function matchPeople() {
+  const id = image?.id;
+  if (!id) return;
+  let found = [], error = "";
+  if (people.people.length) {
+    try {
+      found = await (await api(`/api/images/${id}/match`, { method: "POST" })).json();
+    } catch (e) {
+      error = `Kişiler aranamadı, bütün yüzler kapalı. ${e.message}`;
+    }
+  }
+  if (image?.id !== id) return;
+  for (const b of boxes) {
+    if (b.kind !== "face") continue;
+    const person = found.find((f) => f.x === b.x && f.y === b.y && f.w === b.w && f.h === b.h)?.person ?? null;
+    if ((person === null) !== (b.person == null)) b.on = person === null;
+    b.person = person;
+  }
+  seen = people.people.length && !error ? boxes.filter((b) => b.person != null).map((b) => b.person) : null;
+  $("peopleError").textContent = error;
+  drawPeople();
+}
+
+function drawPeople() {
+  const many = people.people.length > 1, face = kindOn.face;
+  const closed = boxes.filter((b) => b.person != null && b.on).map((b) => b.person);
+  const key = JSON.stringify([people.people.map((p) => p.id), people.same_person, seen, closed, face, !!live]);
+  if ($("peopleList").dataset.key === key) return;       // canlıda saniyede birkaç kez çağrılır
+  $("peopleList").dataset.key = key;
+  $("peopleHelp").hidden = !!people.people.length;
+  $("peopleList").replaceChildren(...people.people.map((p, i) => {
+    const n = people.same_person ? 0 : i, found = face && seen?.includes(n), shut = closed.includes(n);
+    const li = document.createElement("li"), text = document.createElement("div"), del = document.createElement("button");
+    li.className = found && !shut ? "found" : "";
+    text.append(`${n + 1}. kişi`, Object.assign(document.createElement("small"), {
+      textContent: found ? (shut ? "Tanındı, sen kapattın" : "Tanındı, açık") : seen && face ? (live ? "Şu an tanınmıyor" : video ? "Bu karede tanınmadı" : "Bu fotoğrafta tanınmadı")
+        : p.faces > 1 ? `Fotoğraftaki ${p.faces} yüzün en büyüğü` : p.name,
+    }));
+    text.title = p.name;
+    del.className = "quiet";
+    del.textContent = "Kaldır";
+    del.setAttribute("aria-label", `${n + 1}. kişiyi kaldır (${p.name})`);
+    del.addEventListener("click", () => changePeople(() => api(`/api/people/${p.id}`, { method: "DELETE" })));
+    li.append(Object.assign(new Image(), { src: p.thumb, alt: "" }), text, del);
+    return li;
+  }));
+  $("sameRow").hidden = !many;
+  $("thresholdRow").hidden = !people.people.length;
+}
+
+function syncPeople() {
+  $("same").checked = people.same_person;
+  $("threshold").value = people.threshold;
+  $("thresholdOut").textContent = people.threshold.toFixed(2).replace(".", ",");
+}
+
+async function changePeople(request) {
+  $("peopleError").textContent = "";
+  try {
+    people = await (await request()).json();
+  } catch (e) {
+    $("peopleError").textContent = e.message;
+    return;
+  }
+  seen = null;
+  syncPeople(); drawPeople();
+  if (live || !image) return;                             // canlıda sunucu yeni listeyi kendisi kullanır
+  backToPreview();
+  if (searching) return;                                  // tespit bitince eşleştirme zaten yapılacak
+  await matchPeople();
+  changed();
+}
+
+async function addPeople(files) {
+  const errors = [];
+  $("addPerson").disabled = true;
+  $("addPerson").textContent = "Ekleniyor…";
+  for (const f of files) {
+    await changePeople(() => api(`/api/people?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f }));
+    if ($("peopleError").textContent) errors.push(`${f.name}: ${$("peopleError").textContent}`);
+  }
+  $("peopleError").textContent = errors.join(" ");
+  $("addPerson").disabled = false;
+  $("addPerson").textContent = "Kişi ekle";
+}
+
+const configurePeople = () => changePeople(() => api("/api/people", {
+  method: "PUT", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ threshold: +$("threshold").value, same_person: $("same").checked }),
+}));
+
 // ---------------------------------------------------------------- canlı kamera
 const activeKinds = () => Object.keys(KINDS).filter((k) => k !== "manual" && kindOn[k] && !(k in cfg.unavailable));
 const postLive = () => api("/api/live", {
@@ -339,6 +441,8 @@ async function startLive() {
   const l = live = { id: null, n: 0, last: null };
   image = video = null;
   boxes = [];
+  seen = null;
+  $("boxes").replaceChildren();
   searching = false;
   $("save").disabled = true;
   $("before").removeAttribute("src");
@@ -384,7 +488,8 @@ async function liveLoop(l) {
     if (performance.now() - shown > 400) {
       shown = performance.now();
       const s = settings();
-      drawKinds();
+      seen = people.people.length ? info.people : null;
+      drawKinds(); drawPeople();
       showProtection(info.protection, s.method === "adaptive" ? s.base : s.method);
       if (view() === "edit") $("hint").textContent = `Canlı görüntü kaydedilmez. Saniyede ${Math.round(info.fps)} kare.`;
     }
@@ -420,13 +525,13 @@ async function sendLive() {
 function closeLive() {
   if (!live) return;
   if (live.id) api(`/api/live/${live.id}`, { method: "DELETE" }).catch(() => {});
-  live = image = null;
+  live = image = seen = null;
   $("after").onload = $("after").onerror = $("before").onload = $("before").onerror = null;
   $("frame").hidden = $("views").hidden = $("new").hidden = true;
   $("empty").hidden = false;
   $("save").disabled = true;
   status("");
-  showStage(); drawKinds();
+  showStage(); drawKinds(); drawPeople();
   showProtection({ level: "none", measured: true }, "mosaic");
 }
 
@@ -552,7 +657,7 @@ function initVideo() {
 
 // ---------------------------------------------------------------- başlangıç
 async function init() {
-  cfg = await (await api("/api/config")).json();
+  [cfg, people] = await Promise.all(["/api/config", "/api/people"].map((p) => api(p).then((r) => r.json())));
   for (const [k, s] of Object.entries(cfg.methods)) $("method").add(new Option(s.label, k));
   for (const k of cfg.bases) $("base").add(new Option(cfg.methods[k].label, k));
   for (const n of cfg.video_samples) $("samples").add(new Option(`${n.replace(/\.mp4$/, "").replaceAll("_", " ")} (video)`, n));
@@ -572,7 +677,7 @@ async function init() {
   }
   setMethod("mosaic");
   $("base").value = "mean";
-  syncControls(); drawKinds();
+  syncControls(); drawKinds(); syncPeople(); drawPeople();
   showProtection({ level: "none", measured: true }, "mosaic");
 
   const update = () => { syncControls(); backToPreview(); scheduleRender(); };
@@ -585,6 +690,11 @@ async function init() {
     $("blocks").value = SAFE_BLOCKS;
     update();
   });
+  $("addPerson").addEventListener("click", () => $("personFile").click());
+  $("personFile").addEventListener("change", () => { const f = [...$("personFile").files]; $("personFile").value = ""; addPeople(f); });
+  $("same").addEventListener("change", configurePeople);
+  $("threshold").addEventListener("input", () => { $("thresholdOut").textContent = (+$("threshold").value).toFixed(2).replace(".", ","); });
+  $("threshold").addEventListener("change", configurePeople);
   $("pick").addEventListener("click", () => $("file").click());
   $("camera").addEventListener("click", startLive);
   $("closeCam").addEventListener("click", closeLive);

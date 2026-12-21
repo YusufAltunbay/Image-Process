@@ -29,6 +29,7 @@ from detection.yolo import DEFAULT_MODEL as SCREEN_MODEL
 from ui.protection import assess
 from ui.support import BASES, SPECS, decode_image, encode_png, final_boxes, run
 from web import live
+from web.people import People
 from web.videos import VideoStore
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -51,6 +52,7 @@ _detect_lock = threading.Lock()  # aynı fotoğraf iki kez aranmasın
 # Bir tespitçi aynı anda iki iş parçacığından çağrılamaz; farklı tespitçiler birbirini beklemez.
 _detector_locks = {name: threading.Lock() for name in (*KINDS.values(), "plate-fast")}
 videos = VideoStore()
+people = People()
 
 
 def _run_detector(name: str, img) -> list:
@@ -65,19 +67,31 @@ def _detect_kind(kind: str, img) -> list:
 
 
 def _detect_live(kinds, img) -> list:
-    """Canlı kamera için: plakada tek geçişli hızlı model. Sonuç: [(tür, kutu)]."""
-    return [(k, b) for k in kinds
-            for b in (_run_detector("plate-fast", img) if k == "plate" else _detect_kind(k, img))]
+    """Canlı kamera için: plakada tek geçişli hızlı model. Sonuç: [(tür, kutu)].
+
+    Açık kalacak kişilerin yüzleri ayrı türle döner: (("open", kişi no), kutu).
+    """
+    out = []
+    for k in kinds:
+        known = people.find("live", img, reset=False) if k == "face" else None
+        if known is not None:
+            censor, exempt = known
+            out += [("face", b) for b in censor] + [(("open", who), b) for b, who in exempt]
+        else:
+            out += [(k, b) for b in (_run_detector("plate-fast", img) if k == "plate" else _detect_kind(k, img))]
+    return out
 
 
 class KindsDetector:
     """Seçilen türleri arar. Model hatası burada yutulmaz: video sansürsüz çıkmasın, iş hata versin."""
 
-    def __init__(self, kinds):
+    def __init__(self, kinds, faces=None):
         self.kinds = kinds
+        self.faces = faces  # açık kalacak kişiler varsa onları atlayan yüz tespitçisi
 
     def detect(self, img):
-        return [b for k in self.kinds for b in _detect_kind(k, img)]
+        return [b for k in self.kinds
+                for b in (self.faces.detect(img) if k == "face" and self.faces else _detect_kind(k, img))]
 
 
 @app.middleware("http")
@@ -87,11 +101,24 @@ async def no_store(request: Request, call_next):
     return response
 
 
-def _add_image(data: bytes, name: str) -> dict:
+async def _body(request: Request) -> bytes:
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "Dosya çok büyük (en fazla 40 MB).")
+    return bytes(data)
+
+
+def _decode(data: bytes):
     img = decode_image(data)
     if img is None:
         raise HTTPException(422, "Bu dosya bir görüntü olarak açılamadı. JPG, PNG, WebP veya BMP deneyin.")
-    return _store_image(img, name)
+    return img
+
+
+def _add_image(data: bytes, name: str) -> dict:
+    return _store_image(_decode(data), name)
 
 
 def _store_image(img, name: str) -> dict:
@@ -134,12 +161,7 @@ def config():
 
 @app.post("/api/images")
 async def upload(request: Request, name: str = "fotoğraf"):
-    data = bytearray()
-    async for chunk in request.stream():
-        data += chunk
-        if len(data) > MAX_UPLOAD:
-            raise HTTPException(413, "Dosya çok büyük (en fazla 40 MB).")
-    return await run_in_threadpool(_add_image, bytes(data), name[:200])
+    return await run_in_threadpool(_add_image, await _body(request), name[:200])
 
 
 @app.post("/api/samples/{name}")
@@ -172,6 +194,50 @@ def detect(image_id: str):
                 boxes += [{"kind": kind, "x": int(x), "y": int(y), "w": int(w), "h": int(h)} for x, y, w, h in found]
             entry["boxes"] = {"boxes": boxes, "errors": errors}
         return entry["boxes"]
+
+
+# ---------------------------------------------------------------- açık kalacak kişiler
+class PeopleIn(BaseModel):
+    threshold: float = Field(ge=0.3, le=0.7)
+    same_person: bool
+
+
+def _add_person(data: bytes, name: str) -> dict:
+    try:
+        people.add(_decode(data), name)
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(422, str(e)) from e
+    return people.info()
+
+
+@app.get("/api/people")
+def list_people():
+    return people.info()
+
+
+@app.post("/api/people")
+async def add_person(request: Request, name: str = "fotoğraf"):
+    return await run_in_threadpool(_add_person, await _body(request), name[:200])
+
+
+@app.put("/api/people")
+def configure_people(p: PeopleIn):
+    people.configure(p.threshold, p.same_person)
+    return people.info()
+
+
+@app.delete("/api/people/{person_id}")
+def remove_person(person_id: str):
+    people.remove(person_id)
+    return people.info()
+
+
+@app.post("/api/images/{image_id}/match")
+def match(image_id: str):
+    """Fotoğrafta tanınan kişilerin yüz kutuları (detect'in yüz kutularıyla aynı koordinatlar)."""
+    known = people.find("photo", _get_image(image_id)["img"], reset=True)
+    return [{"x": int(x), "y": int(y), "w": int(w), "h": int(h), "person": who}
+            for (x, y, w, h), who in (known[1] if known else [])]
 
 
 class BoxIn(BaseModel):
@@ -294,7 +360,7 @@ def process_video(video_id: str, r: VideoIn):
     video, opts = _video(video_id), r.options()
     if "screen" in r.kinds and not SCREEN_MODEL.exists():
         raise HTTPException(422, "Ekran modeli yok: python scripts/export_yolo.py")
-    if not video.start(KindsDetector(r.kinds), r.method, r.strength, detect_every=r.detect_every,
+    if not video.start(KindsDetector(r.kinds, people.build()), r.method, r.strength, detect_every=r.detect_every,
                        expand=r.expand, **opts):
         raise HTTPException(409, "Bu video zaten işleniyor.")
     return video.status()
