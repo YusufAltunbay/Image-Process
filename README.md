@@ -104,6 +104,29 @@ Yusuf'un modülü: Haar ve YuNet yüz tespiti, takip, video/webcam akışı, tes
 - **Açık bilgisayar / ekran sansürü (YOLO):** `detection/yolo.py`, COCO YOLOv8n'i `onnxruntime` ile çalıştırıp `laptop`, `tv` (monitörler) ve `cell phone` (telefon, çoğu tablet) kutularını bulur. Cihazın tamamı değil **yalnızca ekran bölgesi** sansürlenir (`screen_only=True`, `detection/screen.py`): kutu şekline ve sınıfa dayalı basit kurallar kullanılır (yatay dizüstü: ekranın alt kenarı (menteşe) görüntüden kestirilir, bulunamazsa üst %80; monitör: üst %90, telefon: tamamı; dikey duran `laptop`/`tv` kutusu tablet sayılıp tamamen sansürlenir; ekranı görüntüden ayrıca bulmak gerçek fotoğraflarda güvenilir çıkmadığı için denenip bırakıldı); çok yassı/uzun kutular (monitör ayağı, kaide, klavye; en-boy oranı > 3.2) atılır. Yüzle birlikte kullanmak için `get_detector("yunet+plate+screen")` (`screen` = bu YOLO tespitçisi; `plate` Yusuf'un YOLOv9 plaka modeli), `run_video.py --screens` veya arayüzde "Açık bilgisayar / ekranları da sansürle" kutusu. Model bir kez üretilir: `pip install ultralytics onnx` ve `python scripts/export_yolo.py` (→ `models/yolov8n.onnx`, `.gitignore`'dadır: repoya girmez, herkes kendi üretir; ~46 ms/kare CPU; ultralytics AGPL-3.0'dır, yalnızca bu dışa aktarma için gerekir). Model yoksa arayüzde kutu devre dışıdır. Güven eşiği 0.25 (kaçırmamak için). Sınırlar: COCO'da `tablet` sınıfı yok; tabletler `cell phone`/`laptop`/`tv` olarak bulunduğunda yakalanır, bulunamazsa kaçar. Ekranın açık olup olmadığı ayırt edilmez (kapalı dizüstünün üst kısmı da sansürlenir). Duvar projeksiyonları ve COCO'nun tanımadığı ekranlar kaçabilir.
 - Model dosyaları yolu `Masaüstü` gibi ASCII dışı karakter içerse bile yüklenir (`detection/paths.py`; OpenCV Windows'ta bu yolları okuyamaz).
 
+## Kişi hariç tutma: "beni sansürleme, kalan herkesi sansürle" (`detection/identity.py`)
+
+Referans fotoğraf(lar)dan SFace gömmesi alınır; her yüz referansla karşılaştırılır ve eşleşen yüz sansür listesinden çıkarılır, kalan herkes sansürlenir. YuNet yüz tespitçisi ve `models/face_recognition_sface_2021dec.onnx` gerekir (Haar desteklenmez: landmark vermez). Her şey yerelde, bellekte yapılır; referans fotoğraf diske yazılmaz.
+
+```python
+from detection import get_detector
+from detection.identity import FaceMatcher, exempt_detector
+det = get_detector("yunet+plate")                      # yüz + plaka (+screen de olur)
+matcher = FaceMatcher(det.detectors[0])
+matcher.add_reference(ben_img, person=0)           # kişi 0
+matcher.add_reference(arkadas_img, person=1)       # kişi 1 (aynı kişinin ikinci fotoğrafı: aynı person numarası)
+det = exempt_detector(det, matcher)                    # YuNet parçası kişi hariç tutan sürümle değişir
+```
+
+- **Birden çok kişi:** her kişi için en iyi eşleşen yüz açık bırakılır (`max_per_person=1`); bir yüz en fazla bir kişiye sayılır, aynı kişiye birden çok yüz eşleşirse yalnızca en iyisi açık kalır (fazlası şüphelidir). Arayüzde ve `run_video.py --exempt A.jpg B.jpg`'de varsayılan: **her fotoğraf ayrı bir kişi**, hepsi açık bırakılır; aynı kişinin birden çok fotoğrafı için "Hepsi aynı kişi" / `--exempt-same-person` (tanımayı sağlamlaştırır, en fazla 1 yüz açık kalır).
+- **Arayüz:** sol panelde "Kişiyi hariç tut": referans fotoğraf(lar) yüklenir (her biri için "referans yüz alındı / yüz bulunamadı / çok küçük" mesajı), eşleşme eşiği ayarlanır. Görüntüde referans kişi turuncu çerçeve ve benzerlik etiketiyle açık bırakılır (etiket yalnızca ekranda; indirilen PNG temiz), "Yüz benzerlikleri" tablosu eşik ayarı içindir. Canlı kamera ve videoda da çalışır. Kişi hariç tutma yalnızca YuNet yüz tespitçisiyle (Yüz + plaka / Yüz) kullanılabilir.
+- **Komut satırı:** `python run_video.py --source in.mp4 --output out.mp4 --exempt ben.jpg [ben2.jpg ...] [--exempt-threshold 0.40]` (canlı kamera için `--source 0 --show`).
+- **Komşu kutu:** sansürlenen komşu yüzün genişletilmiş kutusu referans kişinin yüzüne taşarsa o kısım sansürlenir; komşuyu açıkta bırakmamak için kutu küçültülmez (kutu genişletmeyi azaltın).
+- **Mahremiyet yönü:** yanlış kabul (bir yabancıyı açık bırakmak) yanlış redden (kullanıcıyı sansürlemek) çok daha kötüdür; belirsiz her durum **sansürlenir** (eşleşmeyen, hizalanamayan, gömmesi alınamayan yüz; varsayılan olarak en iyi eşleşmeden fazlası).
+- **Eşik:** kosinüs benzerliği 0.40 (OpenCV'nin önerdiği 0.363'ün biraz üstü). Videoda poz değişince kullanıcı kısa süre sansürlenmesin diye iki eşikli karar: bir önceki tespitte açık bırakılmış yüzle örtüşen yüz 0.8×eşikle açık kalır. Bağımsız görüntüler arasında `analyze(img, reset=True)`.
+- **Boyut kapıları:** yabancı çiftleri 15-23 px'lik küçük yüzlerde 0.40-0.57 benzerlik verdi (gerçek yanlış kabul ihtimali); bu yüzden 48 px'ten dar aday yüz **asla** açık bırakılmaz, 64 px'ten küçük veya düşük güvenli referans reddedilir. Eldeki 17 gerçek yüzde (>= 40 px) yabancı benzerliği <= 0.31 kaldı.
+- **Sınırlar:** ölçüm küçük bir kümeyle (5-6 ayrı kimlik) ve aynı kişinin başka bir fotoğrafı olmadan yapıldı; kabaca bir tahmindir, resmî doğruluk değildir. Profil, ±30°'den fazla dönük, gözleri kapalı veya bulanık yüzde kullanıcı kolayca reddedilir (yani sansürlenir; kabul edilebilir yön). Biyometrik veridir: yalnızca kendi (veya rızası olan) kişinin fotoğrafını referans olarak kullanın.
+
 ## Deneyler ve grafikler (`scripts/run_experiments.py`, `evaluation/plots.py`)
 
 ```

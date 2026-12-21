@@ -96,6 +96,52 @@ def draw_boxes(img, boxes, color=(60, 200, 60)):
     return out
 
 
+def make_matcher(blobs, same_person=False):
+    """Referans fotoğraf baytlarından [(ad, bayt)] FaceMatcher kurar. (matcher | None, [(düzey, mesaj)]).
+
+    same_person=False (varsayılan): her fotoğraf AYRI bir kişidir, hepsi açık bırakılır (her kişi için en iyi
+    eşleşen yüz). same_person=True: tüm fotoğraflar aynı kişinin (tanımayı sağlamlaştırır); en fazla 1 yüz açık kalır.
+    Fotoğraflar yalnızca bellekte işlenir, diske yazılmaz. Okunamayan/yüzsüz/çok küçük referans mesajla atlanır.
+    """
+    from detection.identity import FaceMatcher
+    from detection.yunet import YuNetFaceDetector
+    notes = []
+    matcher = FaceMatcher(YuNetFaceDetector())
+    for fname, blob in blobs:
+        img = decode_image(blob)
+        if img is None:
+            notes.append(("error", f"{fname}: görüntü okunamadı."))
+            continue
+        person = 0 if same_person else len(matcher.people)
+        try:
+            n, _ = matcher.add_reference(img, person)
+        except ValueError as e:
+            notes.append(("error", f"{fname}: {e}"))
+            continue
+        who = f" (kişi {person + 1})" if not same_person and len(blobs) > 1 else ""
+        notes.append(("warning", f"{fname}: {n} yüz bulundu, en büyüğü referans alındı{who}.") if n > 1
+                     else ("success", f"{fname}: referans yüz alındı{who}."))
+    return (matcher if matcher.refs else None), notes
+
+
+def draw_exempt(img, items, color=(0, 140, 255), label="acik"):
+    """Açık bırakılan (sansürlenmeyen) yüzleri turuncu (BGR) çerçeve + benzerlik etiketiyle çizer. items: [(kutu, benzerlik[, kişi no])].
+
+    Etiket ASCII: cv2.putText Hershey fontu Türkçe karakterleri (ç, ı...) çizemez ve '?' basar."""
+    out = img.copy()
+    t = max(2, round(max(img.shape[:2]) / 400))
+    scale = max(0.5, max(img.shape[:2]) / 900)
+    for item in items:                       # (kutu, benzerlik) veya (kutu, benzerlik, etiket eki, örn. kişi no)
+        (x, y, w, h), sim = item[0], item[1]
+        cv2.rectangle(out, (x, y), (x + w, y + h), color, t)
+        txt = f"{label} {item[2]} {sim:.2f}" if len(item) > 2 and item[2] else f"{label} {sim:.2f}"
+        (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, scale, max(1, t // 2))
+        ty = y - 6 if y - th - 10 > 0 else y + h + th + 8
+        cv2.rectangle(out, (x, ty - th - 4), (x + tw + 6, ty + 4), color, -1)
+        cv2.putText(out, txt, (x + 3, ty), cv2.FONT_HERSHEY_SIMPLEX, scale, (255, 255, 255), max(1, t // 2), cv2.LINE_AA)
+    return out
+
+
 def anonymize_video(src, dst, detector, method, strength, detect_every=5, expand=0.2, tracker="template", **opts):
     """Videoyu işleyip dst'ye yazar. tracker: 'template' | 'mil' | 'yok'. İstatistik döner (frames, fps, ...).
     Kutu genişletme VideoAnonymizer'da yapılır (anonymize'a expand verilmez)."""
