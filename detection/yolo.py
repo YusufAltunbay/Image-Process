@@ -2,7 +2,8 @@
 
 COCO sınıflarından `laptop`, `tv` (masaüstü monitörler bu sınıfa girer) ve `cell phone` (telefon,
 çoğu tablet) bulunur. Cihaz kutusunun içinde yalnızca ekran bölgesi döndürülür (`screen_only=True`,
-bkz. detection/screen.py); taban, klavye ve monitör ayağı sansürlenmez. Model ONNX olarak `onnxruntime` ile çalışır; ultralytics gerekmez.
+bkz. detection/screen.py); taban, klavye ve monitör ayağı sansürlenmez.
+Güven eşiği 0.25: karanlıkta duran telefon gibi sınırda skorlu ekranlar kaçmasın (kaçırmak daha pahalı). Model ONNX olarak `onnxruntime` ile çalışır; ultralytics gerekmez.
 Model dosyası: models/yolov8n.onnx  (scripts/export_yolo.py ile üretilir).
 
 COCO sınıfı "laptop" kapalı dizüstüleri de bulur; ekranın açık olup olmadığını ayırt etmez.
@@ -92,7 +93,7 @@ class YoloDetector(Detector):
     name = "screen"
 
     def __init__(self, model_path: str | Path = DEFAULT_MODEL, classes=SCREEN_CLASSES,
-                 score_threshold: float = 0.35, nms_threshold: float = 0.45, imgsz: int = 640, session=None,
+                 score_threshold: float = 0.25, nms_threshold: float = 0.45, imgsz: int = 640, session=None,
                  screen_only: bool = True):
         unknown = [c for c in classes if c not in COCO_IDS]
         if unknown:
