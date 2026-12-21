@@ -18,6 +18,8 @@ def main():
     p.add_argument("--source", default="0", help="Video yolu veya kamera indeksi")
     p.add_argument("--output", default=None)
     p.add_argument("--detector", default="yunet", choices=["yunet", "haar"])
+    p.add_argument("--screens", action="store_true",
+                   help="Açık bilgisayar/monitör (laptop, tv) kutularını da sansürle (models/yolov8n.onnx gerekir)")
     p.add_argument("--score-threshold", type=float, default=0.45, help="YuNet güven eşiği")
     p.add_argument("--method", default="mosaic", choices=sorted(METHODS))
     p.add_argument("--strength", type=float, default=None,
@@ -52,8 +54,13 @@ def main():
     s_arg, method_kwargs = call_args(a.method, strength, shape=a.shape, feather=a.feather, impl=a.impl,
                                      blocks=(a.blocks or None) if a.method == "mosaic" else None,
                                      angle=a.angle, seed=a.seed, base=a.base)
+    try:
+        detector = get_detector(a.detector + ("+yolo" if a.screens else ""),
+                                **({"score_threshold": a.score_threshold} if a.detector == "yunet" else {}))
+    except FileNotFoundError as e:
+        p.error(str(e))
     anon = VideoAnonymizer(
-        get_detector(a.detector, **({"score_threshold": a.score_threshold} if a.detector == "yunet" else {})),
+        detector,
         lambda img, boxes: anonymize(img, boxes, a.method, s_arg, **method_kwargs),
         detect_every=a.detect_every, expand=a.expand, use_tracker=not a.no_tracker, tracker=a.tracker)
     try:

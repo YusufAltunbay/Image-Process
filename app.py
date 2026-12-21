@@ -18,6 +18,7 @@ from ui.support import (BASES, FILTERS, SPECS, anonymize_video, call_args, camer
                         encode_png, final_boxes, parse_camera_source, reencode_h264, run)
 
 ROOT = Path(__file__).resolve().parent
+YOLO_MODEL = ROOT / "models" / "yolov8n.onnx"
 st.set_page_config(page_title="Mahremiyet Koruma", page_icon="🛡️", layout="wide")
 
 
@@ -67,6 +68,12 @@ with st.sidebar:
 
     st.subheader("Tespit")
     det_name = st.selectbox("Yüz tespitçisi", ["yunet", "haar"], help="YuNet yan profil ve küçük yüzlerde daha başarılıdır.")
+    screens = st.checkbox("Açık bilgisayar / ekranları da sansürle", value=False, disabled=not YOLO_MODEL.exists(),
+                          help="YOLO ile dizüstü (laptop) ve monitör/TV kutularını bulur. "
+                               "Kapalı dizüstüleri de yakalar; ekranın açık olup olmadığını ayırt etmez.")
+    if not YOLO_MODEL.exists():
+        st.caption("Ekran tespiti için `models/yolov8n.onnx` gerekir: `python scripts/export_yolo.py`")
+    det_id = det_name + ("+yolo" if screens else "")
 
 st.title("🛡️ Görüntülerde mahremiyet koruma")
 # Sekme yerine seçim düğmesi: bölüm değişince Streamlit betiği yeniden çalıştırır, canlı kamera döngüsü durur
@@ -86,7 +93,7 @@ if view == "Video":
             src, dst, web = tmp / ("in" + Path(vup.name).suffix), tmp / "out.mp4", tmp / "web.mp4"
             src.write_bytes(vup.getvalue())
             with st.spinner("İşleniyor..."):
-                stats = anonymize_video(src, dst, load_detector(det_name), method, strength, detect_every=detect_every,
+                stats = anonymize_video(src, dst, load_detector(det_id), method, strength, detect_every=detect_every,
                                         expand=expand, tracker=tracker, shape=shape, feather=feather, base=base, **opts)
                 if stats["frames"] == 0:
                     raise OSError("Videoda okunabilir kare yok.")
@@ -135,14 +142,14 @@ else:
         H, W = img.shape[:2]
         key = hashlib.md5(data).hexdigest()[:10]
         try:
-            raw = detect_cached(key, det_name, img)
+            raw = detect_cached(key, det_id, img)
         except Exception as e:  # model yok, OpenCV sürümü uyumsuz vb.
             st.warning(f"Tespitçi çalışmadı ({e}). Kutuları elle girin.")
             raw = []
 
         with st.expander(f"Tespit edilen kutular ({len(raw)}) — düzenleyebilir, satır ekleyebilirsiniz", expanded=not raw):
             df = st.data_editor(pd.DataFrame(raw, columns=["x", "y", "w", "h"]), num_rows="dynamic",
-                                key=f"boxes_{key}_{det_name}", width="stretch")
+                                key=f"boxes_{key}_{det_id}", width="stretch")
         boxes = final_boxes(df.values.tolist(), (H, W), expand)
 
         if not boxes:
@@ -180,7 +187,7 @@ else:
                     "Görüntü bu bilgisayardaki kameradan okunur, kaydedilmez.")
         else:
             s_l, kw_l = call_args(method, strength, shape=shape, feather=feather, base=base, **opts)
-            va = VideoAnonymizer(load_detector(det_name), lambda f, b: anonymize(f, b, method, s_l, **kw_l),
+            va = VideoAnonymizer(load_detector(det_id), lambda f, b: anonymize(f, b, method, s_l, **kw_l),
                                  detect_every=cam_every, expand=expand, tracker="template")
             cl, cr = st.columns(2)
             cl.caption("Sansürsüz")
