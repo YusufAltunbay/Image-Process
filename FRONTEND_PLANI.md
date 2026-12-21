@@ -1,6 +1,6 @@
 # Frontend planı
 
-Dal: `feature/frontend`. Durum: adım 1–4 tamam (fotoğraf ekranı), sırada video ekranı.
+Dal: `feature/frontend`. Durum: adım 1–5 tamam (fotoğraf ve video), sırada canlı kamera.
 
 ## 1. Amaç
 
@@ -56,7 +56,8 @@ kadar durur; sunumda yedek olur. Ersin de bu sırada onun üstünde çalışmaya
   - Yalnızca yüz için gösterilir; plaka ve ekranda böyle bir ölçümümüz yok.
 - **Gelişmiş** altında: kutu genişletme, şekil, kenar yumuşatma, elle/OpenCV gerçekleme, açı, tohum, kalite metrikleri.
 
-**Video:** yükle, ilerleme çubuğu, önce/sonra oynatıcı, indir.
+**Video:** aynı ekranda açılır. Bir kare önizleme olarak gösterilir, ayar onda denenir; ardından işleme (ilerleme ve
+iptal), senkron önce/sonra oynatıcı ve indirme.
 
 **Canlı kamera:** sansürlü görüntü büyük, sansürsüz küçük; FPS ve kutu sayısı.
 

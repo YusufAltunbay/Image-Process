@@ -135,14 +135,18 @@ python scripts/run_experiments.py --data data/lfw --embedder sface --sface-model
 python -m web          # http://localhost:8000
 ```
 
-Yeni arayüz (FastAPI + düz HTML/JS, derleme adımı yok); plan: [FRONTEND_PLANI.md](FRONTEND_PLANI.md). Şimdilik yalnızca
-fotoğraf; video ve canlı kamera için aşağıdaki Streamlit arayüzü kullanılır.
+Yeni arayüz (FastAPI + düz HTML/JS, derleme adımı yok); plan: [FRONTEND_PLANI.md](FRONTEND_PLANI.md). Fotoğraf ve
+video açar; canlı kamera için şimdilik aşağıdaki Streamlit arayüzü kullanılır.
 
 - Bulunan yüz, plaka ve ekranlar fotoğrafın üstünde türüne göre renkli kutuyla gösterilir. Kutuya tıklamak sansürü
   kaldırır veya geri koyar; sürüklemek elle yeni kutu çizer.
 - **Koruma göstergesi** (`ui/protection.py`): seçilen ayarı LFW deneyinin güvenli eşikleriyle karşılaştırır. Eşikler
   146 px'lik yüz kutusunda ölçüldüğü için şiddet kutu boyutuna oranlanır; sonuç bir tahmindir ve yalnızca yüz içindir.
 - Fotoğraflar yalnızca bellekte tutulur (son 8 tanesi), diske yazılmaz; sunucu yalnızca `localhost`'u dinler.
+- **Video:** önce bir kare önizleme olarak açılır, ayar onda denenir. İşleme arka planda sürer, iptal edilebilir. Videolar
+  geçici klasörde durur, yeni video açılınca (son 2 tanesi kalır) ve sunucu Ctrl+C ile kapanınca silinir
+  (zorla kapatılırsa bir günden eski kalıntılar sonraki açılışta silinir). Çıktıda ses yoktur;
+  tarayıcıda oynatmak için `ffmpeg` gerekir.
 
 ## Arayüz (`app.py`, Streamlit)
 

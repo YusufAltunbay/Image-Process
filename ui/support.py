@@ -96,11 +96,18 @@ def draw_boxes(img, boxes, color=(60, 200, 60)):
     return out
 
 
-def anonymize_video(src, dst, detector, method, strength, detect_every=5, expand=0.2, tracker="template", **opts):
+def anonymize_video(src, dst, detector, method, strength, detect_every=5, expand=0.2, tracker="template",
+                    on_frame=None, **opts):
     """Videoyu işleyip dst'ye yazar. tracker: 'template' | 'mil' | 'yok'. İstatistik döner (frames, fps, ...).
+    on_frame(): her karede çağrılır (ilerleme); istisna fırlatırsa işlem durur.
     Kutu genişletme VideoAnonymizer'da yapılır (anonymize'a expand verilmez)."""
     s, kw = call_args(method, strength, **opts)
-    va = VideoAnonymizer(detector, lambda f, b: anonymize(f, b, method, s, **kw),
+
+    def process(frame, boxes):
+        if on_frame:
+            on_frame()
+        return anonymize(frame, boxes, method, s, **kw)
+    va = VideoAnonymizer(detector, process,
                          detect_every=detect_every, expand=expand, use_tracker=tracker != "yok",
                          tracker="template" if tracker == "yok" else tracker)
     return process_video(str(src), str(dst), va)
@@ -112,7 +119,9 @@ def reencode_h264(src, dst) -> bool:
     exe = shutil.which("ffmpeg")
     if not exe:
         return False
-    cmd = [exe, "-y", "-loglevel", "error", "-i", str(src), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+    cmd = [exe, "-y", "-loglevel", "error", "-i", str(src),
+           "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2",  # yuv420p tek sayılı boyutu kabul etmez
+           "-c:v", "libx264", "-pix_fmt", "yuv420p",
            "-movflags", "+faststart", str(dst)]
     try:
         subprocess.run(cmd, check=True, capture_output=True, timeout=600)

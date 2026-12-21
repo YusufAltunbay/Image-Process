@@ -2,10 +2,13 @@
 const $ = (id) => document.getElementById(id);
 const KINDS = { face: "Yüz", plate: "Plaka", screen: "Ekran", manual: "Elle çizilen" };
 const SAFE_BLOCKS = 8;
+const VIDEO_FILE = /\.(mp4|m4v|mov|avi|mkv|webm)$/i;
 
 let cfg, image = null, boxes = [], split = 50;
 let searching = false;      // tespit bitmeden indirme açılmaz: yüzleri henüz kapatılmamış fotoğraf inmesin
 const kindOn = { face: true, plate: true, screen: true, manual: true };
+// Video: image, videonun önizleme karesidir. stage: "preview" | "working" | "done"
+let video = null;
 let renderCtl = null, renderTimer = 0, loadSeq = 0, originalUrl = "", resultUrl = "";
 
 // ---------------------------------------------------------------- sunucu
@@ -27,15 +30,31 @@ async function api(path, opts = {}) {
 function status(text, error = false) {
   $("status").textContent = text;
   $("status").classList.toggle("error", error);
-  $("hint").hidden = !image || !!text || view() !== "edit";
+  showHint();
 }
 
-// ---------------------------------------------------------------- fotoğraf açma
-async function open(request, label) {
+function showHint() {
+  $("hint").textContent = video ? "Bu yalnızca önizleme. Çubuğu kaydırıp başka karelere de bak, sonra videoyu sansürle."
+    : "Kutuya tıkla: sansürü kaldır veya geri koy. Kaçırılan yer varsa üstünde sürükleyip yeni kutu çiz.";
+  $("hint").hidden = !image || !!$("status").textContent || view() !== "edit" || (video && video.stage !== "preview");
+}
+
+// ---------------------------------------------------------------- dosya açma
+async function open(request, { isVideo = false, keepVideo = false } = {}) {
+  if (video?.stage === "working") {
+    if (!confirm("Video işleniyor. İşlem iptal edilsin mi?")) return;
+    cancelVideo();
+  }
   const seq = ++loadSeq;
-  status(`${label} açılıyor…`);
+  if (!keepVideo) status("Açılıyor…");
   try {
-    const info = await (await request()).json();
+    let info = await (await request()).json();
+    if (seq !== loadSeq) return;
+    let opened = keepVideo ? video : null;
+    if (isVideo) {
+      opened = { ...info, stage: "preview" };
+      info = info.frame;
+    }
     const blob = await (await api(`/api/images/${info.id}`)).blob();
     if (seq !== loadSeq) return;
     clearTimeout(renderTimer);
@@ -43,13 +62,16 @@ async function open(request, label) {
     URL.revokeObjectURL(originalUrl);
     originalUrl = URL.createObjectURL(blob);
     image = info;
+    video = opened;
+    if (!keepVideo) { stopVideo(); $("seek").value = 0; }
     boxes = [];
     searching = true;
     $("before").src = $("after").src = originalUrl;
     $("empty").hidden = true;
     $("frame").hidden = $("views").hidden = $("new").hidden = false;
     $("save").disabled = true;
-    document.querySelector("[name=view][value=edit]").checked = true;
+    if (!keepVideo) document.querySelector("[name=view][value=edit]").checked = true;
+    showStage();
     layout(); setView(); drawBoxes(); drawKinds();
     status("Yüz, plaka ve ekran aranıyor…");
     const found = await (await api(`/api/images/${info.id}/detect`, { method: "POST" })).json();
@@ -58,6 +80,7 @@ async function open(request, label) {
     boxes = [...found.boxes.map((b) => ({ ...b, on: true })), ...boxes];   // arama sürerken çizilenler kalsın
     const failed = Object.keys(found.errors).map((k) => KINDS[k].toLocaleLowerCase("tr"));
     if (failed.length) status(`Şunlar aranamadı: ${failed.join(", ")}. Gerekirse elle kutu çiz.`, true);
+    else if (!found.boxes.length && video) status("Bu karede yüz, plaka veya ekran yok. Çubuğu kaydırıp başka bir kareye bak.");
     else if (!found.boxes.length) status("Yüz, plaka veya ekran bulunamadı. Kapatmak istediğin yerin üstünde sürükle.");
     else status("");
     changed();
@@ -65,8 +88,16 @@ async function open(request, label) {
     if (seq === loadSeq && e.name !== "AbortError") { searching = false; status(e.message, true); }
   }
 }
-const openFile = (f) => f && open(() => api(`/api/images?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f }), "Fotoğraf");
-const openSample = (n) => n && open(() => api(`/api/samples/${encodeURIComponent(n)}`, { method: "POST" }), "Örnek");
+function openFile(f) {
+  if (!f) return;
+  const isVideo = f.type.startsWith("video/") || VIDEO_FILE.test(f.name);
+  open(() => api(`/api/${isVideo ? "videos" : "images"}?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f }), { isVideo });
+}
+function openSample(n) {
+  if (!n) return;
+  const isVideo = cfg.video_samples.includes(n);
+  open(() => api(`/api/${isVideo ? "video-samples" : "samples"}/${encodeURIComponent(n)}`, { method: "POST" }), { isVideo });
+}
 
 // ---------------------------------------------------------------- sahne
 const view = () => document.querySelector("[name=view]:checked").value;
@@ -82,15 +113,18 @@ function layout() {
 }
 
 function setView() {
-  const v = view(), cmp = v === "compare";
-  $("frame").className = v;
-  $("boxes").hidden = v !== "edit";
+  const v = view(), cmp = v === "compare", playing = video?.stage === "done" && video.playable;
+  $("frame").className = v + (video ? " video" : "");
+  $("boxes").hidden = v !== "edit" || playing;
+  $("vAfter").hidden = !playing;
+  $("vBefore").hidden = !playing || v === "edit";
+  $("vBefore").style.clipPath = cmp ? `inset(0 ${100 - split}% 0 0)` : "none";
   $("divider").hidden = $("split").hidden = !cmp;
   $("before").hidden = v === "edit";
   $("before").style.clipPath = cmp ? `inset(0 ${100 - split}% 0 0)` : "none";
   $("divider").style.left = split + "%";
   $("split").value = split;
-  $("hint").hidden = v !== "edit" || !image || !!$("status").textContent;
+  showHint();
 }
 
 function drawBoxes() {
@@ -129,7 +163,7 @@ const at = (e) => {
   return [c((e.clientX - r.left) / r.width), c((e.clientY - r.top) / r.height)];
 };
 $("frame").addEventListener("pointerdown", (e) => {
-  if (e.button || view() === "original") return;
+  if (e.button || view() === "original" || (video && view() === "edit")) return;
   swallowClick = false;
   drag = { from: at(e), x: e.clientX, y: e.clientY, moved: false };
   if (view() === "compare") { split = drag.from[0] * 100; setView(); }
@@ -206,6 +240,7 @@ function syncControls() {
   $("expandOut").textContent = pct(s.expand);
   $("featherOut").textContent = pct(s.feather);
   $("angleOut").textContent = s.angle + "°";
+  $("everyOut").textContent = $("every").value;
 }
 
 function showProtection(p, method) {
@@ -221,6 +256,7 @@ function showProtection(p, method) {
   $("verdict").textContent = text[0];
   $("why").textContent = text[1] + (p.measured || p.level === "none" || p.level === "never" ? "" : " Elips ve kenar yumuşatma deneyde ölçülmedi.");
   const open = boxes.filter((b) => b.kind === "face" && !(b.on && kindOn.face)).length;
+  if (video && p.level !== "none") $("why").textContent += " Yalnızca bu kareye bakıldı.";
   if (open) $("why").textContent += ` ${open} yüz açık bırakıldı.`;
   $("fix").hidden = !["weak", "never"].includes(p.level);
 }
@@ -265,6 +301,7 @@ async function render() {
 }
 
 async function save() {
+  if (video) { video.stage === "done" ? downloadVideo() : processVideo(); return; }
   $("save").disabled = true;
   try {
     const url = URL.createObjectURL(await (await renderRequest("png")).blob());
@@ -278,11 +315,130 @@ async function save() {
   }
 }
 
+// ---------------------------------------------------------------- video
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+function showStage() {
+  const s = video?.stage;
+  $("stage").classList.toggle("video", !!video);
+  $("transport").hidden = !video || s === "working" || (s === "done" && !video.playable);
+  $("play").hidden = s !== "done";
+  $("everyRow").hidden = !video;
+  $("progress").hidden = s !== "working";
+  $("save").hidden = s === "working";
+  $("save").textContent = !video ? "Sansürlü fotoğrafı indir" : s === "done" ? "Sansürlü videoyu indir" : "Videoyu sansürle";
+  $("settings").inert = s === "working";
+  $("kinds").querySelector("[data-kind=manual]").hidden = true;
+  if (video) showTime();
+  layout(); setView();
+}
+
+function showTime() {
+  $("time").textContent = `${clock($("seek").value * video.duration)} / ${clock(video.duration)}`;
+}
+
+function stopVideo() {
+  for (const id of ["vAfter", "vBefore"]) { $(id).pause(); $(id).removeAttribute("src"); $(id).load(); }
+}
+
+function backToPreview() {                          // ayar değişti: eldeki sonuç artık bu ayara ait değil
+  if (video?.stage !== "done") return;
+  video.stage = "preview";
+  stopVideo();
+  status("");
+  showStage();
+}
+
+async function processVideo() {
+  const v = video, kinds = Object.keys(KINDS).filter((k) => k !== "manual" && kindOn[k] && !(k in cfg.unavailable));
+  if (!kinds.length) { status("Önce kapatılacak bir tür seç.", true); return; }
+  v.stage = "working";
+  v.started = Date.now();
+  $("progressText").textContent = "Başlıyor…";
+  $("bar").value = 0;
+  status("");
+  showStage();
+  try {
+    await api(`/api/videos/${v.id}/process`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...settings(), kinds, detect_every: +$("every").value }),
+    });
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 400));
+      const s = await (await api(`/api/videos/${v.id}`)).json();
+      if (video !== v) return;
+      if (s.state === "working") {
+        const left = s.done > 20 ? (Date.now() - v.started) / s.done * (s.frames - s.done) / 1000 : 0;
+        $("bar").value = Math.min(1, s.done / s.frames);
+        $("progressText").textContent = `${s.done} / ${s.frames} kare` + (left > 2 ? `, yaklaşık ${clock(left)} kaldı` : "");
+      } else if (s.state === "encoding") {
+        $("bar").removeAttribute("value");
+        $("progressText").textContent = "Video dosyası hazırlanıyor…";
+      } else {
+        finishVideo(v, s);
+        return;
+      }
+    }
+  } catch (e) {
+    if (video !== v) return;
+    v.stage = "preview";
+    showStage();
+    status(e.message, true);
+  }
+}
+
+function finishVideo(v, s) {
+  v.stage = s.state === "done" ? "done" : "preview";
+  v.playable = s.playable;
+  if (v.stage === "done" && s.playable) {
+    for (const [id, which] of [["vAfter", "result"], ["vBefore", "source"]]) $(id).src = `/api/videos/${v.id}/${which}?t=${Date.now()}`;
+    $("seek").value = 0;
+  }
+  showStage();
+  if (s.state === "error") status(`Video sansürlenemedi: ${s.error}`, true);
+  else if (s.state === "cancelled") status("İptal edildi.");
+  else if (!s.playable) status("Video hazır ama burada oynatılamıyor (ffmpeg yok). İndirip aç.");
+  else status(`Hazır: ${s.frames} kare, ${Math.round(s.seconds)} saniyede. Ses eklenmedi.`);
+}
+
+const cancelVideo = () => api(`/api/videos/${video.id}/cancel`, { method: "POST" }).catch(() => {});
+
+function downloadVideo() {
+  Object.assign(document.createElement("a"), { href: `/api/videos/${video.id}/result?download=true`, download: "" }).click();
+}
+
+function initVideo() {
+  const a = $("vAfter"), b = $("vBefore");
+  const label = () => { $("play").textContent = a.paused ? "Oynat" : "Duraklat"; };
+  $("play").addEventListener("click", () => (a.paused ? a.play().catch(() => {}) : a.pause()));
+  a.addEventListener("play", () => { b.currentTime = a.currentTime; b.play().catch(() => {}); label(); });
+  a.addEventListener("pause", () => { b.pause(); b.currentTime = a.currentTime; label(); });
+  a.addEventListener("ended", label);
+  a.addEventListener("timeupdate", () => {
+    if (video?.stage !== "done" || !a.duration) return;
+    if (Math.abs(a.currentTime - b.currentTime) > 0.08) b.currentTime = a.currentTime;   // iki video kaymasın
+    $("seek").value = a.currentTime / a.duration;
+    showTime();
+  });
+  $("seek").addEventListener("input", () => {
+    showTime();
+    if (video.stage === "done" && a.duration) b.currentTime = a.currentTime = $("seek").value * a.duration;
+  });
+  $("seek").addEventListener("change", () => {
+    if (video.stage !== "preview") return;
+    const id = video.id, at = $("seek").value;
+    open(() => api(`/api/videos/${id}/frame?at=${at}`, { method: "POST" }), { keepVideo: true });
+  });
+  $("cancel").addEventListener("click", () => { $("progressText").textContent = "İptal ediliyor…"; cancelVideo(); });
+  addEventListener("beforeunload", (e) => { if (video?.stage === "working") e.preventDefault(); });
+}
+
 // ---------------------------------------------------------------- başlangıç
 async function init() {
   cfg = await (await api("/api/config")).json();
   for (const [k, s] of Object.entries(cfg.methods)) $("method").add(new Option(s.label, k));
   for (const k of cfg.bases) $("base").add(new Option(cfg.methods[k].label, k));
+  for (const n of cfg.video_samples) $("samples").add(new Option(`${n.replace(/\.mp4$/, "").replaceAll("_", " ")} (video)`, n));
   for (const n of cfg.samples) $("samples").add(new Option(n.replace(/\.jpg$/, "").replaceAll("_", " ").trim(), n));
   for (const [k, label] of Object.entries(KINDS)) {
     const row = document.createElement("label"), why = cfg.unavailable[k];
@@ -294,7 +450,7 @@ async function init() {
     input.checked = !why;
     input.disabled = !!why;
     if (why) row.append(Object.assign(document.createElement("small"), { textContent: why }));
-    input.addEventListener("change", () => { kindOn[k] = input.checked; changed(); });
+    input.addEventListener("change", () => { kindOn[k] = input.checked; backToPreview(); changed(); });
     $("kinds").append(row);
   }
   setMethod("mosaic");
@@ -302,9 +458,10 @@ async function init() {
   syncControls(); drawKinds();
   showProtection({ level: "none", measured: true }, "mosaic");
 
-  const update = () => { syncControls(); scheduleRender(); };
+  const update = () => { syncControls(); backToPreview(); scheduleRender(); };
+  initVideo();
   $("method").addEventListener("change", () => { setMethod($("method").value); update(); });
-  for (const id of ["base", "strength", "blocks", "auto", "expand", "shape", "feather", "impl", "angle", "seed"]) $(id).addEventListener("input", update);
+  for (const id of ["base", "strength", "blocks", "auto", "expand", "shape", "feather", "impl", "angle", "seed", "every"]) $(id).addEventListener("input", update);
   $("fix").addEventListener("click", () => {
     setMethod("mosaic");
     $("auto").checked = true;
@@ -317,11 +474,14 @@ async function init() {
   $("samples").addEventListener("change", () => { openSample($("samples").value); $("samples").value = ""; });
   $("save").addEventListener("click", save);
   $("split").addEventListener("input", () => { split = +$("split").value; setView(); });
-  $("views").addEventListener("change", setView);
+  $("views").addEventListener("change", () => {
+    if (!searching && !$("status").classList.contains("error")) status("");   // bilgi yazısı çubuğu örtmesin
+    setView();
+  });
   addEventListener("dragover", (e) => { e.preventDefault(); $("stage").classList.add("over"); });
   addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("stage").classList.remove("over"); });
   addEventListener("drop", (e) => { e.preventDefault(); $("stage").classList.remove("over"); openFile(e.dataTransfer.files[0]); });
-  addEventListener("paste", (e) => openFile([...e.clipboardData.files].find((f) => f.type.startsWith("image/"))));
+  addEventListener("paste", (e) => openFile([...e.clipboardData.files].find((f) => /^(image|video)\//.test(f.type))));
   new ResizeObserver(layout).observe($("stage"));
 }
 init().catch((e) => status(e.message, true));

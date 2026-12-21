@@ -1,5 +1,6 @@
 """Web sunucusu ve koruma tahmini."""
 import json
+import time
 from pathlib import Path
 
 import cv2
@@ -124,3 +125,115 @@ def test_old_images_leave_memory():
 
 def test_only_local_host_header_accepted():
     assert client.get("/api/config", headers={"host": "kotu.example"}).status_code == 400
+
+
+# ---- video
+VIDEO = ROOT / "data" / "test_pan.mp4"
+SETTINGS = {"method": "mosaic", "strength": 16, "blocks": 8, "kinds": ["face"]}
+
+
+def _open_video():
+    r = client.post("/api/videos?name=deneme.mp4", content=VIDEO.read_bytes())
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _wait(video_id, until=("done", "error", "cancelled"), timeout=90):
+    end = time.time() + timeout
+    while time.time() < end:
+        s = client.get(f"/api/videos/{video_id}").json()
+        if s["state"] in until:
+            return s
+        time.sleep(0.05)
+    raise AssertionError(s)
+
+
+def _frames(path):
+    cap = cv2.VideoCapture(str(path))
+    out = []
+    while True:
+        ok, f = cap.read()
+        if not ok:
+            return out
+        out.append(f)
+
+
+def test_video_preview_frame_uses_photo_endpoints():
+    v = _open_video()
+    assert v["frames"] == 60 and (v["frame"]["width"], v["frame"]["height"]) == (512, 512)
+    later = client.post(f"/api/videos/{v['id']}/frame?at=1").json()
+    assert later["id"] != v["frame"]["id"] and client.get(f"/api/images/{later['id']}").status_code == 200
+    assert any(b["kind"] == "face" for b in client.post(f"/api/images/{later['id']}/detect").json()["boxes"])
+    assert client.post(f"/api/videos/{v['id']}/frame?at=2").status_code == 422
+
+
+def test_video_process_and_download(tmp_path):
+    v = _open_video()
+    assert client.get(f"/api/videos/{v['id']}/result").status_code == 404
+    assert client.post(f"/api/videos/{v['id']}/process", json=SETTINGS).status_code == 200
+    s = _wait(v["id"])
+    assert s["state"] == "done" and s["done"] == s["frames"] == 60, s
+    r = client.get(f"/api/videos/{v['id']}/result?download=true")
+    assert "sansurlu_deneme.mp4" in r.headers["content-disposition"]
+    (tmp_path / "o.mp4").write_bytes(r.content)
+    out, src = _frames(tmp_path / "o.mp4"), _frames(VIDEO)
+    assert len(out) == 60 and out[0].shape == src[0].shape
+    # yüz bölgesi her karede, arka plandan çok daha fazla değişmiş olmalı
+    det = server.KindsDetector(["face"])
+    for i in (0, 7, 33, 59):
+        x, y, w, h = max(det.detect(src[i]), key=lambda b: b[2] * b[3])
+        diff = cv2.absdiff(out[i], src[i]).mean(axis=2)
+        assert diff[y:y + h, x:x + w].mean() > 3 * diff[:60, :60].mean() + 3
+    if s["playable"]:
+        assert client.get(f"/api/videos/{v['id']}/source", headers={"range": "bytes=0-99"}).status_code == 206
+
+
+def test_video_cancel_then_restart():
+    v = _open_video()
+    url = f"/api/videos/{v['id']}"
+    client.post(url + "/process", json={**SETTINGS, "kinds": ["face", "plate"], "detect_every": 1})
+    assert client.post(url + "/process", json=SETTINGS).status_code == 409      # aynı anda iki iş yok
+    client.post(url + "/cancel")
+    assert _wait(v["id"])["state"] == "cancelled" and client.get(url + "/result").status_code == 404
+    client.post(url + "/process", json=SETTINGS)
+    assert _wait(v["id"])["state"] == "done"
+
+
+def test_video_detector_failure_is_an_error_not_an_uncensored_video(monkeypatch):
+    v = _open_video()
+
+    def broken(kind, img):
+        raise RuntimeError("model bozuk")
+    monkeypatch.setattr(server, "_detect_kind", broken)
+    client.post(f"/api/videos/{v['id']}/process", json=SETTINGS)
+    s = _wait(v["id"])
+    assert s["state"] == "error" and "model bozuk" in s["error"]
+    assert client.get(f"/api/videos/{v['id']}/result").status_code == 404
+
+
+def test_bad_video_and_old_files_are_deleted():
+    before = set(server.videos._dirs)
+    assert client.post("/api/videos?name=x.mp4", content=b"video degil").status_code == 422
+    assert not any(d.exists() for d in set(server.videos._dirs) - before)
+    first = server.videos.get(_open_video()["id"])
+    _open_video(), _open_video()
+    assert server.videos.get(first.id) is None and not first.dir.exists()
+
+
+def test_video_bad_settings():
+    url = f"/api/videos/{_open_video()['id']}/process"
+    for bad in ({"kinds": []}, {"kinds": ["manual"]}, {"strength": 999}, {"detect_every": 0}):
+        assert client.post(url, json={**SETTINGS, **bad}).status_code == 422
+    assert client.get("/api/videos/yok").status_code == 404
+
+
+def test_reencode_odd_size(tmp_path):
+    import shutil
+    from ui.support import reencode_h264
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg yok")
+    w = cv2.VideoWriter(str(tmp_path / "a.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 10, (101, 75))
+    for _ in range(5):
+        w.write(np.full((75, 101, 3), 90, np.uint8))
+    w.release()
+    assert reencode_h264(tmp_path / "a.mp4", tmp_path / "b.mp4")
