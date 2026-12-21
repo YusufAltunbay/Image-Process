@@ -328,7 +328,7 @@ async function save() {
 const activeKinds = () => Object.keys(KINDS).filter((k) => k !== "manual" && kindOn[k] && !(k in cfg.unavailable));
 const postLive = () => api("/api/live", {
   method: "POST", headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ ...settings(), kinds: activeKinds(), detect_every: +$("every").value, source: +$("source").value, mirror: $("mirror").checked }),
+  body: JSON.stringify({ ...settings(), kinds: activeKinds(), source: +$("source").value, mirror: $("mirror").checked }),
 }).then((r) => r.json());
 
 async function startLive() {
@@ -340,7 +340,6 @@ async function startLive() {
   image = video = null;
   boxes = [];
   searching = false;
-  $("every").value = 3;
   $("save").disabled = true;
   $("before").removeAttribute("src");
   $("after").removeAttribute("src");
@@ -361,14 +360,18 @@ async function liveLoop(l) {
   let shown = 0;
   while (live === l) {
     const raw = view() !== "edit";                       // sansürsüz görüntü yalnızca istenince gelir
-    const r = await api(`/api/live/${l.id}/frame?after=${l.n}&raw=${raw}`);
+    const r = await (l.next ?? liveFrame(l, raw));
+    l.next = null;
     if (r.status === 204) continue;
     const info = JSON.parse(r.headers.get("X-Result")), body = await r.blob();
     if (live !== l) return;
     l.n = info.n;
     l.counts = info.counts;
     l.last = body.slice(0, info.split, "image/jpeg");
-    await Promise.all([show($("after"), l.last), raw && show($("before"), body.slice(info.split, body.size, "image/jpeg"))]);
+    l.next = liveFrame(l, raw);                          // bu kare çizilirken sıradaki yola çıksın
+    l.next.catch(() => {});                              // hata, sıradaki turda beklenince ele alınır
+    const original = body.size > info.split;
+    await Promise.all([show($("after"), l.last), original && show($("before"), body.slice(info.split, body.size, "image/jpeg"))]);
     if (live !== l) return;
     if (!image || image.width !== info.width || image.height !== info.height) {
       image = { width: info.width, height: info.height, name: "kamera" };
@@ -388,6 +391,8 @@ async function liveLoop(l) {
   }
 }
 
+const liveFrame = (l, raw) => api(`/api/live/${l.id}/frame?after=${l.n}&raw=${raw}`);
+
 function show(img, blob) {
   return new Promise((done) => {
     const url = URL.createObjectURL(blob);
@@ -404,7 +409,7 @@ async function sendLive() {
     const { id } = await postLive();                     // kamera veya ayna değiştiyse sunucu yeniden açar
     if (live !== l) return;
     if (id !== l.id) {
-      live = { ...l, id, n: 0, switching: false };
+      live = { ...l, id, n: 0, next: null, switching: false };
       await liveLoop(live);
     } else l.switching = false;
   } catch (e) {
@@ -433,7 +438,7 @@ function showStage() {
   $("stage").classList.toggle("video", !!video);
   $("transport").hidden = !video || s === "working" || (s === "done" && !video.playable);
   $("play").hidden = s !== "done";
-  $("everyRow").hidden = !video && !live;
+  $("everyRow").hidden = !video;
   $("closeCam").hidden = !live;
   $("camRow").hidden = !live && !!image;               // açılamayan kameradan sonra başkası seçilebilsin
   $("progress").hidden = s !== "working";

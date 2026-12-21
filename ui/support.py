@@ -1,6 +1,7 @@
 """Streamlit arayüzünün mantığı (Streamlit'ten bağımsız, test edilebilir)."""
 import shutil
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 
@@ -139,7 +140,14 @@ def parse_camera_source(text):
 def camera_frames(source=0, mirror=False, max_width=960, max_frames=None):
     """Kameradan (veya video dosyasından/URL'den) kare üreten üreteç. Bitince/kapatılınca kamerayı bırakır.
     max_width'ten geniş kareler orantılı küçültülür (canlı işleme hızı için). Açılamazsa OSError."""
-    cap = cv2.VideoCapture(source)
+    cap = None
+    if isinstance(source, int) and sys.platform == "win32":  # varsayılan arka uç (MSMF) kamerayı çok geç açabiliyor
+        cap = cv2.VideoCapture(source, cv2.CAP_DSHOW)
+        if not cap.isOpened():
+            cap.release()
+            cap = None
+    if cap is None:
+        cap = cv2.VideoCapture(source)
     if not cap.isOpened():
         cap.release()
         raise OSError(f"Kamera/video açılamadı: {source}")

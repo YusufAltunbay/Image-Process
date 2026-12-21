@@ -47,24 +47,27 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1
 _images: OrderedDict = OrderedDict()  # id -> {"img", "name", "boxes"}
 _images_lock = threading.Lock()
 _detectors: dict = {}
-_detect_lock = threading.Lock()  # OpenCV tespitçileri aynı anda iki iş parçacığından çağrılamaz
+_detect_lock = threading.Lock()  # aynı fotoğraf iki kez aranmasın
+# Bir tespitçi aynı anda iki iş parçacığından çağrılamaz; farklı tespitçiler birbirini beklemez.
+_detector_locks = {name: threading.Lock() for name in (*KINDS.values(), "plate-fast")}
 videos = VideoStore()
 
 
+def _run_detector(name: str, img) -> list:
+    with _detector_locks[name]:
+        if name not in _detectors:
+            _detectors[name] = get_detector(name)
+        return _detectors[name].detect(img)
+
+
 def _detect_kind(kind: str, img) -> list:
-    """_detect_lock tutulurken çağrılır."""
-    if kind not in _detectors:
-        _detectors[kind] = get_detector(KINDS[kind])
-    return _detectors[kind].detect(img)
+    return _run_detector(KINDS[kind], img)
 
 
 def _detect_live(kinds, img) -> list:
     """Canlı kamera için: plakada tek geçişli hızlı model. Sonuç: [(tür, kutu)]."""
-    with _detect_lock:
-        if "plate" in kinds and "plate-fast" not in _detectors:
-            _detectors["plate-fast"] = get_detector("plate-fast")
-        return [(k, b) for k in kinds
-                for b in (_detectors["plate-fast"].detect(img) if k == "plate" else _detect_kind(k, img))]
+    return [(k, b) for k in kinds
+            for b in (_run_detector("plate-fast", img) if k == "plate" else _detect_kind(k, img))]
 
 
 class KindsDetector:
@@ -74,8 +77,7 @@ class KindsDetector:
         self.kinds = kinds
 
     def detect(self, img):
-        with _detect_lock:
-            return [b for k in self.kinds for b in _detect_kind(k, img)]
+        return [b for k in self.kinds for b in _detect_kind(k, img)]
 
 
 @app.middleware("http")
@@ -323,7 +325,6 @@ def video_file(video_id: str, which: Literal["source", "result"], download: bool
 # ---------------------------------------------------------------- canlı kamera
 class LiveIn(Settings):
     kinds: list[Literal["face", "plate", "screen"]] = Field(max_length=3)
-    detect_every: int = Field(3, ge=1, le=30)
     source: int = Field(0, ge=0, le=9)
     mirror: bool = True
 
@@ -337,7 +338,7 @@ def start_live(r: LiveIn):
     """Kamerayı açar; aynı kamera zaten açıksa yalnızca ayarları değiştirir."""
     global _live
     settings = {"kinds": [k for k in r.kinds if k != "screen" or SCREEN_MODEL.exists()], "method": r.method,
-                "strength": r.strength, "options": r.options(), "expand": r.expand, "detect_every": r.detect_every}
+                "strength": r.strength, "options": r.options(), "expand": r.expand}
     with _live_lock:
         if _live and _live.running and (_live.source, _live.mirror) == (r.source, r.mirror):
             _live.update(settings)

@@ -262,7 +262,7 @@ def fake_camera(monkeypatch):
         server._live.stop()
 
 
-LIVE = {"method": "mosaic", "strength": 16, "blocks": 8, "kinds": ["face"], "detect_every": 2}
+LIVE = {"method": "mosaic", "strength": 16, "blocks": 8, "kinds": ["face"]}
 
 
 def _live_frame(sid, after=0, raw=False):
@@ -320,5 +320,45 @@ def test_live_camera_missing_and_broken_model(fake_camera, monkeypatch):
         raise RuntimeError("model bozuk")
     monkeypatch.setattr(server, "_detect_live", broken)
     r = _live_frame(client.post("/api/live", json=LIVE).json()["id"])
-    assert r.status_code == 410 and "model bozuk" in r.json()["detail"] and fake_camera["closed"] == 1
+    assert r.status_code == 410 and "model bozuk" in r.json()["detail"]
+    server._live.stop()
+    assert fake_camera["closed"] == fake_camera["open"] == 1
     assert client.post("/api/live", json={**LIVE, "source": 99}).status_code == 422
+
+
+def test_live_slow_models_do_not_block_frames_but_first_frame_waits(fake_camera, monkeypatch):
+    real, calls = server._detect_live, []
+
+    def detect(kinds, img):
+        if "plate" in kinds:
+            time.sleep(0.4)
+            calls.append(time.time())
+            return [("plate", (20, 20, 80, 40))]
+        return real(kinds, img)
+    monkeypatch.setattr(server, "_detect_live", detect)
+    sid = client.post("/api/live", json={**LIVE, "kinds": ["face", "plate"]}).json()["id"]
+    info = json.loads(_live_frame(sid).headers["X-Result"])
+    assert calls and info["counts"]["plate"] == 1             # plaka aranmadan hiçbir kare gösterilmez
+    t0, seen = time.time(), 0
+    while time.time() - t0 < 1.5:
+        info = json.loads(_live_frame(sid, info["n"]).headers["X-Result"])
+        assert info["counts"] == {"face": 1, "plate": 1}
+        seen += 1
+    assert seen > 2 * sum(c > t0 for c in calls)              # kareler yavaş modeli beklemiyor
+
+
+def test_live_face_stays_covered_when_detector_blinks():
+    from web.live import HOLD_FRAMES, LiveSession
+    img = cv2.imread(str(ROOT / "data" / "lena.jpg"))
+    box, results = (200, 190, 150, 170), []
+    s = LiveSession.__new__(LiveSession)
+    s._detect = lambda kinds, f: results.pop(0)
+    results[:] = [[("face", box)]] + [[]] * (HOLD_FRAMES + 1)
+    tracks = s._faces([], img, None)
+    moved = np.roll(img, 12, axis=1)
+    tracks = s._faces(tracks, moved, img)
+    assert abs(tracks[0].box[0] - 212) <= 2                   # kaçan yüz takip edilir
+    for _ in range(HOLD_FRAMES - 1):
+        tracks = s._faces(tracks, moved, moved)
+        assert len(tracks) == 1
+    assert s._faces(tracks, moved, moved) == []               # sonsuza dek kalmaz
