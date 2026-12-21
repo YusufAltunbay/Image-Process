@@ -253,3 +253,7 @@ def test_camera_off_again_after_returning_from_video():
     _radio(at, "Görüntü").set_value("Görüntü").run()
     assert not at.exception
     assert not any(t.value for t in at.toggle)                            # kamera kendiliğinden başlamaz
+
+
+def test_app_censors_plates_by_default():
+    assert _app().sidebar.selectbox[1].value == "yunet+plate"

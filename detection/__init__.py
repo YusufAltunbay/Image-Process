@@ -2,7 +2,7 @@ from .base import Box, Detector
 
 
 def get_detector(name: str = "yunet", **kwargs) -> Detector:
-    """İsimle tespitçi oluşturur: 'yunet' (önerilen), 'haar', 'plate' (YOLOv9), 'plate-classic'
+    """İsimle tespitçi oluşturur: 'yunet' (önerilen), 'haar', 'plate' (YOLOv9), 'plate-fast', 'plate-classic'
     veya birleşimler ('yunet+plate').
     Birleşimde kwargs yalnızca yüz tespitçisine iletilir."""
     if "+" in name:
@@ -12,6 +12,9 @@ def get_detector(name: str = "yunet", **kwargs) -> Detector:
     if name == "plate":  # eğitilmiş YOLOv9 (önerilen)
         from .plate_yolo import YoloPlateDetector
         return YoloPlateDetector(**kwargs)
+    if name == "plate-fast":  # aynı model, tek geçiş: ~4 kat hızlı, eğik plakaları daha çok kaçırır
+        from .plate_yolo import YoloPlateDetector
+        return YoloPlateDetector(**{"tta": False, **kwargs})
     if name == "plate-classic":  # klasik görüntü işleme (model gerektirmez)
         from .plate import PlateDetector
         return PlateDetector(**kwargs)
@@ -21,4 +24,5 @@ def get_detector(name: str = "yunet", **kwargs) -> Detector:
     if name == "haar":
         from .haar import HaarFaceDetector
         return HaarFaceDetector(**kwargs)
-    raise ValueError(f"Bilinmeyen tespitçi: {name}. Seçenekler: yunet, haar, plate, plate-classic, yunet+plate")
+    raise ValueError(f"Bilinmeyen tespitçi: {name}. Seçenekler: yunet, haar, plate, plate-fast, plate-classic, "
+                     "yunet+plate")
