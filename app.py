@@ -48,8 +48,8 @@ def detect_cached(key, det_name, ekey, _img, _exempt=None):
 
 
 @st.cache_resource(show_spinner=False)
-def build_matcher(ref_key, _blobs):
-    return make_matcher(_blobs)
+def build_matcher(ref_key, same_person, _blobs):
+    return make_matcher(_blobs, same_person)
 
 
 def bgr2rgb(img):
@@ -103,6 +103,11 @@ with st.sidebar:
                                  accept_multiple_files=True, key="ref_files",
                                  help="Kendi (veya rızası olan birinin) net, önden çekilmiş yüz fotoğrafı. Kalan herkes sansürlenir. "
                                       "Fotoğraf yalnızca bellekte işlenir, diske yazılmaz. Birden çok fotoğraf tanımayı sağlamlaştırır.")
+    same_person = False
+    if len(ref_files) > 1:
+        same_person = st.radio("Birden çok fotoğraf", ["Her fotoğraf ayrı bir kişi", "Hepsi aynı kişi"], key="ref_mode",
+                               help="Ayrı kişi: her kişi için en iyi eşleşen yüz açık bırakılır (birkaç kişiyi birden hariç tutmak için). "
+                                    "Aynı kişi: fotoğraflar tanımayı sağlamlaştırır, en fazla 1 yüz açık kalır.") == "Hepsi aynı kişi"
     exempt_thr = st.slider("Eşleşme eşiği", 0.30, 0.70, DEFAULT_THRESHOLD, 0.01,
                            help="Kosinüs benzerliği. Yükselirse daha temkinli olur: yabancıyı açık bırakma riski azalır, "
                                 "referans kişi daha sık sansürlenir. Önerilen: 0.40.")
@@ -114,8 +119,8 @@ with st.sidebar:
             st.error("SFace modeli yok: `python scripts/download_models.py`")
         else:
             blobs = tuple((f.name, f.getvalue()) for f in ref_files)
-            rkey = hashlib.md5(b"".join(hashlib.md5(b).digest() for _, b in blobs)).hexdigest()[:12]
-            matcher, notes = build_matcher(rkey, blobs)
+            rkey = hashlib.md5(b"".join(hashlib.md5(b).digest() for _, b in blobs)).hexdigest()[:12] + ("s" if same_person else "d")
+            matcher, notes = build_matcher(rkey, same_person, blobs)
             for level, msg in notes:
                 getattr(st, level)(msg)
             if matcher is not None:
@@ -197,7 +202,8 @@ else:
         except Exception as e:  # model yok, OpenCV sürümü uyumsuz vb.
             st.warning(f"Tespitçi çalışmadı ({e}). Kutuları elle girin.")
             raw, faces_info = [], []
-        kept = [(b, s) for b, s, st_ in faces_info if st_ == "açık"]   # açık bırakılan (referans) yüzler
+        multi = exempt is not None and len(exempt["matcher"].people) > 1
+        kept = [(b, s, str(p + 1) if multi else "") for b, s, st_, p in faces_info if st_ == "açık"]   # açık bırakılan yüzler
 
         with st.expander(f"Tespit edilen kutular ({len(raw)}) — düzenleyebilir, satır ekleyebilirsiniz", expanded=not raw):
             df = st.data_editor(pd.DataFrame(raw, columns=["x", "y", "w", "h"]), num_rows="dynamic",
@@ -205,13 +211,14 @@ else:
         if exempt:
             if kept:
                 st.success(f"{len(kept)} yüz referans kişiyle eşleşti ve açık bırakıldı (benzerlik "
-                           f"{max(s for _, s in kept):.2f}).")
+                           f"{max(s for _, s, _ in kept):.2f}).")
             elif faces_info:
                 st.info("Referans kişi bu görüntüde bulunamadı: tüm yüzler sansürlendi.")
             if faces_info:
                 with st.expander("Yüz benzerlikleri (eşik ayarı için)"):
                     st.dataframe(pd.DataFrame([{"x": b[0], "y": b[1], "genişlik": b[2], "benzerlik": round(float(s), 3),
-                                                "karar": d} for b, s, d in faces_info]), width="stretch", hide_index=True)
+                                                "karar": d, "kişi": "" if p is None else str(p + 1)}
+                                               for b, s, d, p in faces_info]), width="stretch", hide_index=True)
         boxes = final_boxes(df.values.tolist(), (H, W), expand)
 
         if not boxes:
@@ -271,7 +278,8 @@ else:
                     for frame in frames:  # bir widget değişince Streamlit betiği keser; kamera finally ile bırakılır
                         out = va.process(frame)
                         if live_ex and live_ex.last["exempt"]:
-                            out = draw_exempt(out, live_ex.last["exempt"])
+                            tags = [str(p + 1) if len(live_ex.matcher.people) > 1 else "" for p in live_ex.last["exempt_people"]]
+                            out = draw_exempt(out, [(b, s, t) for (b, s), t in zip(live_ex.last["exempt"], tags)])
                         lph.image(frame, channels="BGR", output_format="JPEG", width="stretch")
                         rph.image(out, channels="BGR", output_format="JPEG", width="stretch")
                         n += 1

@@ -1,7 +1,7 @@
 """Kişi hariç tutma: "beni sansürleme, kalan herkesi sansürle".
 
 Referans fotoğraf(lar)dan SFace gömmesi alınır; her tespit edilen yüz bununla karşılaştırılır ve eşleşen
-yüz sansür listesinden çıkarılır. Her şey yerelde, bellekte yapılır: referans fotoğraf diske yazılmaz.
+yüz sansür listesinden çıkarılır. Birden çok kişi tanımlanabilir (her kişi için en iyi eşleşen yüz açık kalır). Her şey yerelde, bellekte yapılır: referans fotoğraf diske yazılmaz.
 
 Mahremiyet yönü: yanlış kabul (bir yabancıyı açık bırakmak) yanlış redden (kullanıcıyı sansürlemek) çok
 daha kötüdür. Bu yüzden belirsiz her durum SANSÜRLENİR: eşleşmeyen, hizalanamayan, gömmesi alınamayan,
@@ -41,7 +41,8 @@ def _unit(v) -> np.ndarray | None:
 
 
 class FaceMatcher:
-    """Referans yüzleri tutar; bir yüzün referanslara benzerliğini (en iyi kosinüs) verir."""
+    """Referans yüzleri tutar. Her referans bir KİŞİYE (person) aittir: aynı kişinin birden çok fotoğrafı aynı
+    `person` numarasıyla eklenir (tanımayı sağlamlaştırır), farklı kişiler farklı numarayla eklenir."""
 
     def __init__(self, face_detector: YuNetFaceDetector, sface_path: str | Path = DEFAULT_SFACE):
         sface_path = Path(sface_path)
@@ -50,6 +51,11 @@ class FaceMatcher:
         self.detector = face_detector
         self.recognizer = cv2.FaceRecognizerSF.create(cv_safe_path(sface_path), "")
         self.refs: list[np.ndarray] = []
+        self.owner: list[int] = []          # refs[i] hangi kişiye ait
+
+    @property
+    def people(self) -> list[int]:
+        return sorted(set(self.owner))
 
     def embed(self, img: np.ndarray, row: np.ndarray) -> np.ndarray | None:
         """Hizalanmış yüzün birim gömmesi; alınamazsa None (çağıran bunu 'eşleşmedi' sayar)."""
@@ -59,10 +65,11 @@ class FaceMatcher:
         except cv2.error:
             return None
 
-    def add_reference(self, img: np.ndarray) -> tuple[int, int]:
-        """Referans fotoğraftaki EN BÜYÜK yüzü ekler. (bulunan yüz sayısı, eklenen yüzün kutu alanı) döner.
+    def add_reference(self, img: np.ndarray, person: int = 0) -> tuple[int, int]:
+        """Referans fotoğraftaki EN BÜYÜK yüzü `person` numaralı kişiye ekler.
 
-        Yüz bulunamazsa ValueError. Birden çok yüz varsa en büyüğü alınır (arayüz bunu kullanıcıya söyler).
+        (bulunan yüz sayısı, eklenen yüzün kutu alanı) döner. Yüz bulunamazsa/çok küçükse/net değilse ValueError.
+        Birden çok yüz varsa en büyüğü alınır (arayüz bunu kullanıcıya söyler).
         """
         rows = self.detector.detect_rows(img)
         if not rows:
@@ -77,66 +84,91 @@ class FaceMatcher:
         if e is None:
             raise ValueError("Referans yüzden gömme alınamadı (yüz çok küçük veya bozuk).")
         self.refs.append(e)
+        self.owner.append(int(person))
         return len(rows), int(float(row[2]) * float(row[3]))
 
+    def similarities(self, emb: np.ndarray | None) -> dict[int, float]:
+        """Kişi -> o kişinin referanslarına en iyi kosinüs benzerliği. Gömme yoksa -1."""
+        out = {p: -1.0 for p in self.people}
+        if emb is None:
+            return out
+        for r, p in zip(self.refs, self.owner):
+            out[p] = max(out[p], float(r @ emb))
+        return out
+
     def similarity(self, emb: np.ndarray | None) -> float:
-        """Referanslara en iyi kosinüs benzerliği; referans yok ya da gömme yoksa -1."""
-        if emb is None or not self.refs:
-            return -1.0
-        return float(max(float(r @ emb) for r in self.refs))
+        """Tüm referanslara en iyi kosinüs benzerliği; referans yok ya da gömme yoksa -1."""
+        return max(self.similarities(emb).values(), default=-1.0)
 
 
 class ExemptFaceDetector(Detector):
-    """YuNet yüz tespitçisini sarar; referans kişiyle eşleşen yüzler DÖNMEZ (sansürlenmez)."""
+    """YuNet yüz tespitçisini sarar; referans kişi(ler)le eşleşen yüzler DÖNMEZ (sansürlenmez).
+
+    Her kişi için en fazla `max_per_person` (varsayılan 1) yüz açık bırakılır; bir yüz en fazla bir kişiye
+    sayılır. Aynı kişiye birden çok yüz eşleşirse yalnızca en iyisi açık kalır (fazlası şüphelidir).
+    """
 
     name = "yunet-exempt"
 
     def __init__(self, face_detector: YuNetFaceDetector, matcher: FaceMatcher, threshold: float = DEFAULT_THRESHOLD,
-                 keep_ratio: float = DEFAULT_KEEP_RATIO, max_exempt: int | None = 1, min_face: int = DEFAULT_MIN_FACE):
+                 keep_ratio: float = DEFAULT_KEEP_RATIO, max_per_person: int | None = 1, min_face: int = DEFAULT_MIN_FACE):
         self.face_detector = face_detector
         self.matcher = matcher
         self.threshold = threshold
         self.keep_ratio = keep_ratio
-        self.max_exempt = max_exempt
+        self.max_per_person = max_per_person
         self.min_face = min_face
-        self._prev_exempt: list[Box] = []
-        self.last: dict = {"censor": [], "exempt": [], "faces": []}
+        self._prev_exempt: list[tuple[Box, int]] = []     # (kutu, kişi)
+        self.last: dict = {"censor": [], "exempt": [], "exempt_people": [], "faces": []}
 
     def reset(self):
         """Videoda yeni bir klibe geçerken önceki karar belleğini temizler."""
         self._prev_exempt = []
 
     def analyze(self, img: np.ndarray, reset: bool = False) -> dict:
-        """{'censor': [kutu], 'exempt': [(kutu, benzerlik)], 'faces': [(kutu, benzerlik, 'açık'|'sansür')]}.
+        """{'censor': [kutu], 'exempt': [(kutu, benzerlik)], 'exempt_people': [kişi],
+        'faces': [(kutu, benzerlik, 'açık'|'sansür', kişi|None)]}.
 
         reset=True: önceki karar belleğini (histerezis) temizler; bağımsız tek görüntüler için kullanın.
         """
         if reset:
             self.reset()
         h, w = img.shape[:2]
-        cands = []                                  # (kutu, benzerlik)
+        cands = []                                  # (kutu, {kişi: benzerlik})
         for row in self.face_detector.detect_rows(img):
             box = YuNetFaceDetector.row_box(row, w, h)
             if box is None:
                 continue
-            cands.append((box, self.matcher.similarity(self.matcher.embed(img, row))))
+            cands.append((box, self.matcher.similarities(self.matcher.embed(img, row))))
         keep_thr = self.threshold * self.keep_ratio
-        ok = []
-        for i, (box, sim) in enumerate(cands):
+        pairs = []                                  # (benzerlik, yüz, kişi): eşiği geçen adaylar
+        for fi, (box, sims) in enumerate(cands):
             if min(box[2], box[3]) < self.min_face:      # çok küçük yüz: güvenilmez benzerlik, her zaman sansürle
                 continue
-            was = any(iou(box, p) > 0.3 for p in self._prev_exempt)
-            if sim >= self.threshold or (was and sim >= keep_thr):
-                ok.append(i)
-        ok.sort(key=lambda i: -cands[i][1])
-        if self.max_exempt is not None:
-            ok = ok[:self.max_exempt]               # fazla eşleşme şüphelidir: en iyisi hariç, kalanı sansürle
-        exempt_idx = set(ok)
-        exempt = [(cands[i][0], cands[i][1]) for i in sorted(exempt_idx)]
-        censor = [b for i, (b, _) in enumerate(cands) if i not in exempt_idx]
-        self._prev_exempt = [b for b, _ in exempt]
-        self.last = {"censor": censor, "exempt": exempt,
-                     "faces": [(b, s, "açık" if i in exempt_idx else "sansür") for i, (b, s) in enumerate(cands)]}
+            for person, s in sims.items():
+                was = any(pp == person and iou(box, pb) > 0.3 for pb, pp in self._prev_exempt)
+                if s >= self.threshold or (was and s >= keep_thr):
+                    pairs.append((s, fi, person))
+        pairs.sort(key=lambda t: -t[0])
+        taken: dict[int, tuple[int, float]] = {}    # yüz -> (kişi, benzerlik)
+        count: dict[int, int] = {}
+        for s, fi, person in pairs:                 # en yüksek benzerlikten başlayıp açgözlü eşleme
+            if fi in taken or (self.max_per_person is not None and count.get(person, 0) >= self.max_per_person):
+                continue
+            taken[fi] = (person, s)
+            count[person] = count.get(person, 0) + 1
+        order = sorted(taken)
+        exempt = [(cands[i][0], taken[i][1]) for i in order]
+        people = [taken[i][0] for i in order]
+        censor = [b for i, (b, _) in enumerate(cands) if i not in taken]
+        self._prev_exempt = [(cands[i][0], taken[i][0]) for i in order]
+        faces = []
+        for i, (b, sims) in enumerate(cands):
+            if i in taken:
+                faces.append((b, taken[i][1], "açık", taken[i][0]))
+            else:
+                faces.append((b, max(sims.values(), default=-1.0), "sansür", None))
+        self.last = {"censor": censor, "exempt": exempt, "exempt_people": people, "faces": faces}
         return self.last
 
     def detect(self, img: np.ndarray) -> list[Box]:

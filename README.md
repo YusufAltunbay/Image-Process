@@ -112,10 +112,13 @@ Referans fotoğraf(lar)dan SFace gömmesi alınır; her yüz referansla karşıl
 from detection import get_detector
 from detection.identity import FaceMatcher, exempt_detector
 det = get_detector("yunet+plate")                      # yüz + plaka (+screen de olur)
-matcher = FaceMatcher(det.detectors[0]); matcher.add_reference(ref_img)   # birden çok referans eklenebilir
+matcher = FaceMatcher(det.detectors[0])
+matcher.add_reference(ben_img, person=0)           # kişi 0
+matcher.add_reference(arkadas_img, person=1)       # kişi 1 (aynı kişinin ikinci fotoğrafı: aynı person numarası)
 det = exempt_detector(det, matcher)                    # YuNet parçası kişi hariç tutan sürümle değişir
 ```
 
+- **Birden çok kişi:** her kişi için en iyi eşleşen yüz açık bırakılır (`max_per_person=1`); bir yüz en fazla bir kişiye sayılır, aynı kişiye birden çok yüz eşleşirse yalnızca en iyisi açık kalır (fazlası şüphelidir). Arayüzde ve `run_video.py --exempt A.jpg B.jpg`'de varsayılan: **her fotoğraf ayrı bir kişi**, hepsi açık bırakılır; aynı kişinin birden çok fotoğrafı için "Hepsi aynı kişi" / `--exempt-same-person` (tanımayı sağlamlaştırır, en fazla 1 yüz açık kalır).
 - **Arayüz:** sol panelde "Kişiyi hariç tut": referans fotoğraf(lar) yüklenir (her biri için "referans yüz alındı / yüz bulunamadı / çok küçük" mesajı), eşleşme eşiği ayarlanır. Görüntüde referans kişi turuncu çerçeve ve benzerlik etiketiyle açık bırakılır (etiket yalnızca ekranda; indirilen PNG temiz), "Yüz benzerlikleri" tablosu eşik ayarı içindir. Canlı kamera ve videoda da çalışır. Kişi hariç tutma yalnızca YuNet yüz tespitçisiyle (Yüz + plaka / Yüz) kullanılabilir.
 - **Komut satırı:** `python run_video.py --source in.mp4 --output out.mp4 --exempt ben.jpg [ben2.jpg ...] [--exempt-threshold 0.40]` (canlı kamera için `--source 0 --show`).
 - **Komşu kutu:** sansürlenen komşu yüzün genişletilmiş kutusu referans kişinin yüzüne taşarsa o kısım sansürlenir; komşuyu açıkta bırakmamak için kutu küçültülmez (kutu genişletmeyi azaltın).

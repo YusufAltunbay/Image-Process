@@ -54,7 +54,7 @@ def test_same_person_variants_match_and_other_person_does_not(faces):
         assert len(a["exempt"]) == 1 and a["censor"] == [] and a["exempt"][0][1] >= det.threshold
     b = det.analyze(messi)                              # kalabalık bir fotoğraf: birden çok yabancı yüz
     assert b["exempt"] == [] and len(b["censor"]) >= 1
-    assert all(sim < det.threshold - 0.1 for _, sim, _ in b["faces"])   # yabancılar eşikten rahatça uzak
+    assert all(sim < det.threshold - 0.1 for _, sim, *_ in b["faces"])   # yabancılar eşikten rahatça uzak
 
 
 def test_group_photo_exempts_only_the_reference_person(faces):
@@ -93,7 +93,7 @@ def test_only_best_match_is_exempt_by_default(faces):
     twin = np.hstack([lena, lena])
     det, _ = make(lena)
     assert len(det.analyze(twin)["exempt"]) == 1 and len(det.last["censor"]) == 1
-    det2, _ = make(lena, max_exempt=None)
+    det2, _ = make(lena, max_per_person=None)
     assert len(det2.analyze(twin)["exempt"]) == 2 and det2.last["censor"] == []
 
 
@@ -230,3 +230,79 @@ def test_draw_exempt_label_is_ascii_and_orange(faces):
     assert (ring == np.array([0, 140, 255])).all(axis=1).any()  # BGR turuncu (mavi değil)
     import inspect
     assert inspect.signature(draw_exempt).parameters["label"].default.isascii()
+
+
+# ------------------------------------------------------------------ birden çok kişi
+@pytest.fixture(scope="module")
+def messi_face(faces):
+    """messi5'teki en büyük yüzün büyütülmüş kırpması (≥ 100 px): ikinci, farklı bir kişi."""
+    _, messi = faces
+    det = YuNetFaceDetector()
+    x, y, w, h = max(det.detect(messi), key=lambda b: b[2] * b[3])
+    m = int(0.6 * max(w, h))
+    crop = messi[max(0, y - m):y + h + m, max(0, x - m):x + w + m]
+    big = cv2.resize(crop, None, fx=220 / max(w, h), fy=220 / max(w, h), interpolation=cv2.INTER_CUBIC)
+    if not any(min(b[2], b[3]) >= 100 for b in det.detect(big)):
+        pytest.skip("messi5 yüzü büyütülünce yeterince net tespit edilemedi")
+    return big
+
+
+def two_people(lena, messi_face, same=False):
+    det = YuNetFaceDetector()
+    m = FaceMatcher(det)
+    m.add_reference(lena, 0)
+    m.add_reference(messi_face, 0 if same else 1)
+    group, split = side_by_side(lena, messi_face)
+    return ExemptFaceDetector(det, m), group, split
+
+
+def test_two_reference_people_are_both_left_open(faces, messi_face):
+    lena, _ = faces
+    det, group, split = two_people(lena, messi_face)
+    a = det.analyze(group)
+    assert sorted(a["exempt_people"]) == [0, 1] and len(a["exempt"]) == 2
+    assert a["censor"] == [] or all(min(b[2], b[3]) < det.min_face for b in a["censor"])
+    sides = sorted(b[0] + b[2] / 2 > split for b, _ in a["exempt"])
+    assert sides == [False, True]                      # biri sol (lena), biri sağ (messi)
+
+
+def test_same_person_mode_keeps_only_the_best_match(faces, messi_face):
+    lena, _ = faces
+    det, group, _ = two_people(lena, messi_face, same=True)
+    a = det.analyze(group)
+    assert len(a["exempt"]) == 1 and a["exempt_people"] == [0]      # tek kişi: en iyi eşleşen açık, diğeri sansür
+    assert any(d == "sansür" and sim > det.threshold for _, sim, d, _ in a["faces"])
+
+
+def test_only_the_listed_people_are_exempt(faces, messi_face):
+    lena, _ = faces
+    d = YuNetFaceDetector()
+    m = FaceMatcher(d)
+    m.add_reference(lena, 0)                           # yalnızca lena tanımlı
+    group, split = side_by_side(lena, messi_face)
+    a = ExemptFaceDetector(d, m).analyze(group)
+    assert a["exempt_people"] == [0] and len(a["censor"]) >= 1
+    assert all(b[0] + b[2] / 2 > split for b in a["censor"])       # messi sansürlü
+
+
+def test_each_face_belongs_to_at_most_one_person(faces):
+    lena, _ = faces
+    d = YuNetFaceDetector()
+    m = FaceMatcher(d)
+    m.add_reference(lena, 0)
+    m.add_reference(lena, 1)                           # aynı yüz iki kişi olarak tanımlandı
+    a = ExemptFaceDetector(d, m).analyze(lena)         # tek yüz: yalnızca bir kişiye atanır
+    assert len(a["exempt"]) == 1
+    twin = np.hstack([lena, lena])
+    assert len(ExemptFaceDetector(d, m).analyze(twin)["exempt"]) == 2   # iki yüz, iki kişi
+
+
+def test_make_matcher_modes_and_multi_person_label(faces, messi_face):
+    lena, _ = faces
+    blobs = [("a.jpg", _bytes(lena)), ("b.jpg", _bytes(messi_face))]
+    m, notes = make_matcher(blobs)
+    assert m.people == [0, 1] and "kişi 1" in notes[0][1] and "kişi 2" in notes[1][1]
+    m2, notes2 = make_matcher(blobs, same_person=True)
+    assert m2.people == [0] and "kişi" not in notes2[0][1]
+    out = draw_exempt(lena, [((50, 60, 100, 120), 0.62, "2")])
+    assert not np.array_equal(out, lena)
