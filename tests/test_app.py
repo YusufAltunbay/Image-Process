@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -70,7 +72,7 @@ def test_draw_boxes():
 
 # ---- uçtan uca (Streamlit AppTest, başsız)
 def _app():
-    return AppTest.from_file("app.py", default_timeout=60).run()
+    return AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=60).run()
 
 
 def test_app_starts_and_renders_sample():
@@ -251,3 +253,7 @@ def test_camera_off_again_after_returning_from_video():
     _radio(at, "Görüntü").set_value("Görüntü").run()
     assert not at.exception
     assert not any(t.value for t in at.toggle)                            # kamera kendiliğinden başlamaz
+
+
+def test_app_censors_plates_by_default():
+    assert _app().sidebar.selectbox[1].value == "yunet+plate"

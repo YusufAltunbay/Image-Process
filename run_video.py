@@ -3,6 +3,7 @@
 Örnekler:
   python run_video.py --source 0 --show                 # webcam
   python run_video.py --source in.mp4 --output out.mp4  # dosya
+  python run_video.py --source in.mp4 --output out.mp4 --detector yunet+plate  # yüz + plaka
   python run_video.py --blocks 0 --strength 16 --shape rect --feather 0  # eski sabit mozaik
 """
 import argparse
@@ -17,7 +18,9 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--source", default="0", help="Video yolu veya kamera indeksi")
     p.add_argument("--output", default=None)
-    p.add_argument("--detector", default="yunet", choices=["yunet", "haar"])
+    p.add_argument("--detector", default="yunet", choices=["yunet", "haar", "plate", "plate-fast", "plate-classic",
+                                                                "yunet+plate", "yunet+plate-fast", "yunet+plate-classic"],
+                   help="yunet+plate: yüzler ve plakalar birlikte; -fast: tek geçiş, daha hızlı")
     p.add_argument("--screens", action="store_true",
                    help="Açık bilgisayar/monitör (laptop, tv) kutularını da sansürle (models/yolov8n.onnx gerekir)")
     p.add_argument("--score-threshold", type=float, default=0.45, help="YuNet güven eşiği")
@@ -55,8 +58,8 @@ def main():
                                      blocks=(a.blocks or None) if a.method == "mosaic" else None,
                                      angle=a.angle, seed=a.seed, base=a.base)
     try:
-        detector = get_detector(a.detector + ("+yolo" if a.screens else ""),
-                                **({"score_threshold": a.score_threshold} if a.detector == "yunet" else {}))
+        detector = get_detector(a.detector + ("+screen" if a.screens else ""),
+                                **({"score_threshold": a.score_threshold} if "yunet" in a.detector else {}))
     except FileNotFoundError as e:
         p.error(str(e))
     anon = VideoAnonymizer(

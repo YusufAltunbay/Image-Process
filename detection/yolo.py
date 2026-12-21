@@ -82,7 +82,7 @@ def _as_uint8(img: np.ndarray) -> np.ndarray:
 
 
 class YoloDetector(Detector):
-    name = "yolo"
+    name = "screen"
 
     def __init__(self, model_path: str | Path = DEFAULT_MODEL, classes=SCREEN_CLASSES,
                  score_threshold: float = 0.35, nms_threshold: float = 0.45, imgsz: int = 640, session=None):

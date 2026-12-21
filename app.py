@@ -67,13 +67,17 @@ with st.sidebar:
         st.caption("Elips köşeleri orijinal kalır; tam kapatmak için kutu genişletmeyi artırın.")
 
     st.subheader("Tespit")
-    det_name = st.selectbox("Yüz tespitçisi", ["yunet", "haar"], help="YuNet yan profil ve küçük yüzlerde daha başarılıdır.")
+    DETECTORS = {"yunet+plate": "Yüz + plaka", "yunet": "Yüz (YuNet)", "plate": "Yalnızca plaka",
+                 "plate-classic": "Yalnızca plaka (klasik yöntem)", "haar": "Yüz (Haar)"}
+    det_name = st.selectbox("Tespitçi", list(DETECTORS), format_func=DETECTORS.get,
+                            help="YuNet yan profil ve küçük yüzlerde daha başarılıdır. Plaka: eğitilmiş YOLOv9 modeli. "
+                                 "Klasik yöntem model kullanmaz ama gerçek fotoğraflarda çok daha zayıftır.")
     screens = st.checkbox("Açık bilgisayar / ekranları da sansürle", value=False, disabled=not YOLO_MODEL.exists(),
                           help="YOLO ile dizüstü (laptop) ve monitör/TV kutularını bulur. "
                                "Kapalı dizüstüleri de yakalar; ekranın açık olup olmadığını ayırt etmez.")
     if not YOLO_MODEL.exists():
         st.caption("Ekran tespiti için `models/yolov8n.onnx` gerekir: `python scripts/export_yolo.py`")
-    det_id = det_name + ("+yolo" if screens else "")
+    det_id = det_name + ("+screen" if screens else "")
 
 st.title("🛡️ Görüntülerde mahremiyet koruma")
 # Sekme yerine seçim düğmesi: bölüm değişince Streamlit betiği yeniden çalıştırır, canlı kamera döngüsü durur
@@ -187,7 +191,8 @@ else:
                     "Görüntü bu bilgisayardaki kameradan okunur, kaydedilmez.")
         else:
             s_l, kw_l = call_args(method, strength, shape=shape, feather=feather, base=base, **opts)
-            va = VideoAnonymizer(load_detector(det_id), lambda f, b: anonymize(f, b, method, s_l, **kw_l),
+            live_det = {"plate": "plate-fast", "yunet+plate": "yunet+plate-fast"}.get(det_name, det_name) + ("+screen" if screens else "")
+            va = VideoAnonymizer(load_detector(live_det), lambda f, b: anonymize(f, b, method, s_l, **kw_l),
                                  detect_every=cam_every, expand=expand, tracker="template")
             cl, cr = st.columns(2)
             cl.caption("Sansürsüz")

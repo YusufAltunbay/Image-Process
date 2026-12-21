@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from detection import get_detector
-from detection.multi import MultiDetector
+from detection.plate import CombinedDetector
 from detection.yolo import COCO_IDS, YoloDetector, decode, letterbox
 
 NC = 80
@@ -87,32 +87,30 @@ def test_missing_model_and_unknown_class_errors(tmp_path):
         YoloDetector(session=FakeSession(raw_output([])), classes=("dog",))
 
 
-def test_get_detector_registers_yolo(tmp_path):
+def test_get_detector_registers_screen(tmp_path):
     with pytest.raises(FileNotFoundError):
-        get_detector("yolo", model_path=tmp_path / "yok.onnx")
-    assert isinstance(get_detector("yolo", session=FakeSession(raw_output([]))), YoloDetector)
+        get_detector("screen", model_path=tmp_path / "yok.onnx")
+    assert isinstance(get_detector("screen", session=FakeSession(raw_output([]))), YoloDetector)
 
 
-def test_multi_detector_combines_boxes():
+def test_combined_detector_combines_boxes():
     class D:
         def __init__(self, name, boxes): self.name, self._b = name, boxes
         def detect(self, img): return list(self._b)
-    m = MultiDetector(D("yunet", [(1, 2, 3, 4)]), D("yolo", [(5, 6, 7, 8)]))
+    m = CombinedDetector(D("yunet", [(1, 2, 3, 4)]), D("screen", [(5, 6, 7, 8)]))
     assert m.detect(np.zeros((9, 9, 3), np.uint8)) == [(1, 2, 3, 4), (5, 6, 7, 8)]
-    assert m.name == "yunet+yolo"
-    with pytest.raises(ValueError):
-        MultiDetector()
+    assert m.name == "yunet+screen"
 
 
 def test_get_detector_combined_name(monkeypatch):
     import detection.yolo as y
 
     class Stub:
-        name = "yolo"
+        name = "screen"
         def detect(self, img): return [(1, 1, 2, 2)]
     monkeypatch.setattr(y, "YoloDetector", Stub)
-    d = get_detector("haar+yolo")
-    assert isinstance(d, MultiDetector) and d.name == "haar+yolo"
+    d = get_detector("haar+screen")
+    assert isinstance(d, CombinedDetector) and d.name == "haar+screen"
     assert get_detector("haar").name == "haar"
     with pytest.raises(ValueError, match="Bilinmeyen"):
         get_detector("haar+nope")
