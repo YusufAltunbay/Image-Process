@@ -116,6 +116,9 @@ matcher = FaceMatcher(det.detectors[0]); matcher.add_reference(ref_img)   # bird
 det = exempt_detector(det, matcher)                    # YuNet parçası kişi hariç tutan sürümle değişir
 ```
 
+- **Arayüz:** sol panelde "Kişiyi hariç tut": referans fotoğraf(lar) yüklenir (her biri için "referans yüz alındı / yüz bulunamadı / çok küçük" mesajı), eşleşme eşiği ayarlanır. Görüntüde referans kişi turuncu çerçeve ve benzerlik etiketiyle açık bırakılır (etiket yalnızca ekranda; indirilen PNG temiz), "Yüz benzerlikleri" tablosu eşik ayarı içindir. Canlı kamera ve videoda da çalışır. Kişi hariç tutma yalnızca YuNet yüz tespitçisiyle (Yüz + plaka / Yüz) kullanılabilir.
+- **Komut satırı:** `python run_video.py --source in.mp4 --output out.mp4 --exempt ben.jpg [ben2.jpg ...] [--exempt-threshold 0.40]` (canlı kamera için `--source 0 --show`).
+- **Komşu kutu:** sansürlenen komşu yüzün genişletilmiş kutusu referans kişinin yüzüne taşarsa o kısım sansürlenir; komşuyu açıkta bırakmamak için kutu küçültülmez (kutu genişletmeyi azaltın).
 - **Mahremiyet yönü:** yanlış kabul (bir yabancıyı açık bırakmak) yanlış redden (kullanıcıyı sansürlemek) çok daha kötüdür; belirsiz her durum **sansürlenir** (eşleşmeyen, hizalanamayan, gömmesi alınamayan yüz; varsayılan olarak en iyi eşleşmeden fazlası).
 - **Eşik:** kosinüs benzerliği 0.40 (OpenCV'nin önerdiği 0.363'ün biraz üstü). Videoda poz değişince kullanıcı kısa süre sansürlenmesin diye iki eşikli karar: bir önceki tespitte açık bırakılmış yüzle örtüşen yüz 0.8×eşikle açık kalır. Bağımsız görüntüler arasında `analyze(img, reset=True)`.
 - **Boyut kapıları:** yabancı çiftleri 15-23 px'lik küçük yüzlerde 0.40-0.57 benzerlik verdi (gerçek yanlış kabul ihtimali); bu yüzden 48 px'ten dar aday yüz **asla** açık bırakılmaz, 64 px'ten küçük veya düşük güvenli referans reddedilir. Eldeki 17 gerçek yüzde (>= 40 px) yabancı benzerliği <= 0.31 kaldı.

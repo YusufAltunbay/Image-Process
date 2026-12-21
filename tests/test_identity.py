@@ -163,3 +163,70 @@ def test_detect_rows_accepts_bgra_and_single_channel(faces):
     bgra = np.dstack([lena, np.full(lena.shape[:2], 255, np.uint8)])
     assert det.detect(bgra) == base and det.detect(lena[..., :1].copy()) is not None
     assert YuNetFaceDetector.row_box(np.array([np.nan, 0, 10, 10]), 100, 100) is None
+
+
+# ------------------------------------------------------------------ arayüz yardımcıları ve komut satırı
+from ui.support import draw_exempt, make_matcher  # noqa: E402
+
+
+def _bytes(img, ext=".jpg"):
+    return cv2.imencode(ext, img)[1].tobytes()
+
+
+def test_make_matcher_reports_each_reference(faces):
+    lena, messi = faces
+    group, _ = side_by_side(lena, messi)
+    flat = np.full((200, 200, 3), 120, np.uint8)
+    m, notes = make_matcher([("a.jpg", _bytes(lena)), ("bozuk.jpg", b"xx"), ("yuzsuz.jpg", _bytes(flat)), ("grup.jpg", _bytes(group))])
+    assert m is not None and len(m.refs) == 2
+    levels = dict((n.split(":")[0], l) for l, n in notes)
+    assert levels == {"a.jpg": "success", "bozuk.jpg": "error", "yuzsuz.jpg": "error", "grup.jpg": "warning"}
+    assert make_matcher([("yuzsuz.jpg", _bytes(flat))])[0] is None
+
+
+def test_draw_exempt_marks_only_the_requested_face(faces):
+    lena, _ = faces
+    out = draw_exempt(lena, [((50, 60, 100, 120), 0.62)])
+    assert out.shape == lena.shape and not np.array_equal(out, lena) and np.array_equal(lena, faces[0])  # girdi bozulmaz
+    assert np.array_equal(out[-20:, -20:], lena[-20:, -20:])                                              # uzak köşe aynı
+    assert np.array_equal(draw_exempt(lena, []), lena)
+
+
+def test_run_video_exempt_cli_end_to_end(faces, tmp_path):
+    import subprocess, sys, os
+    lena, messi = faces
+    group, split = side_by_side(lena, messi)
+    src, dst = tmp_path / "in.mp4", tmp_path / "out.mp4"
+    vw = cv2.VideoWriter(str(src), cv2.VideoWriter_fourcc(*"mp4v"), 10, (group.shape[1], group.shape[0]))
+    for _ in range(12):
+        vw.write(group)
+    vw.release()
+    ref = tmp_path / "ref.jpg"
+    ref.write_bytes(_bytes(lena))
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    r = subprocess.run([sys.executable, "run_video.py", "--source", str(src), "--output", str(dst), "--exempt", str(ref),
+                        "--no-tracker", "--detect-every", "1"], cwd=ROOT, capture_output=True, text=True, env=env, encoding="utf-8")
+    assert r.returncode == 0 and "Referans" in r.stdout, r.stderr
+    cap = cv2.VideoCapture(str(dst))
+    ok, frame = cap.read()
+    cap.release()
+    assert ok
+    ex_box = YuNetFaceDetector().detect(lena)[0]                 # lena sol yarıda, kutu aynı konumda
+    x, y, w, h = ex_box
+    diff_ex = np.abs(frame[y:y + h, x:x + w].astype(int) - group[y:y + h, x:x + w].astype(int)).mean()
+    others = [b for b in YuNetFaceDetector().detect(group) if b[0] > split]
+    bx, by, bw, bh = max(others, key=lambda b: b[2] * b[3])
+    diff_ot = np.abs(frame[by:by + bh, bx:bx + bw].astype(int) - group[by:by + bh, bx:bx + bw].astype(int)).mean()
+    assert diff_ex < 8 < diff_ot                                  # referans kişi açık (yalnızca codec gürültüsü), diğeri sansürlü
+    bad = subprocess.run([sys.executable, "run_video.py", "--source", str(src), "--exempt", str(tmp_path / "yok.jpg")],
+                         cwd=ROOT, capture_output=True, text=True, env=env, encoding="utf-8")
+    assert bad.returncode == 2 and "okunamadı" in bad.stderr and "Traceback" not in bad.stderr
+
+
+def test_draw_exempt_label_is_ascii_and_orange(faces):
+    lena, _ = faces
+    out = draw_exempt(lena, [((50, 60, 100, 120), 0.62)])
+    ring = out[60, 50:150].reshape(-1, 3)                      # çerçevenin üst kenarı
+    assert (ring == np.array([0, 140, 255])).all(axis=1).any()  # BGR turuncu (mavi değil)
+    import inspect
+    assert inspect.signature(draw_exempt).parameters["label"].default.isascii()
