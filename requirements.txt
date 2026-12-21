@@ -9,6 +9,10 @@ matplotlib
 streamlit>=1.58
 # plaka modeli (YOLOv9 end2end ONNX): OpenCV 4.x içindeki NonMaxSuppression katmanını yükleyemez
 onnxruntime
+# web arayüzü (python -m web); httpx yalnızca testler için
+fastapi
+uvicorn
+httpx
 pytest
 # Gerçek yeniden tanıma ölçümü için (isteğe bağlı, ağır): deepface
 # Test edilen sürümler: opencv 4.13, numpy 2.4, scikit-image 0.26, pandas 2.3, matplotlib 3.11, streamlit 1.58

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mahremiyet Koruma</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Mahremiyet Koruma</h1>
+  <div class="views" role="radiogroup" aria-label="Görünüm" id="views" hidden>
+    <label><input type="radio" name="view" value="edit" checked><span>Sansürlü</span></label>
+    <label><input type="radio" name="view" value="compare"><span>Karşılaştır</span></label>
+    <label><input type="radio" name="view" value="original"><span>Özgün</span></label>
+  </div>
+  <button id="new" class="quiet" hidden>Başka fotoğraf</button>
+</header>
+
+<main>
+  <section id="stage" aria-label="Fotoğraf">
+    <div id="empty">
+      <p class="lead">Fotoğrafı buraya bırak</p>
+      <p>Yüzler, plakalar ve ekranlar bulunup kapatılır. Fotoğraf bu bilgisayardan çıkmaz.</p>
+      <button id="pick" class="primary">Fotoğraf seç</button>
+      <label class="sample">veya örnek aç
+        <select id="samples"><option value="">Seç…</option></select>
+      </label>
+    </div>
+    <div id="frame" hidden>
+      <img id="after" alt="Sansürlü fotoğraf" draggable="false">
+      <img id="before" alt="Özgün fotoğraf" draggable="false">
+      <div id="boxes"></div>
+      <div id="rubber" hidden></div>
+      <div id="divider" hidden></div>
+    </div>
+    <input id="split" type="range" min="0" max="100" step="0.1" value="50" aria-label="Karşılaştırma çizgisi" hidden>
+    <p id="hint" hidden>Kutuya tıkla: sansürü kaldır veya geri koy. Kaçırılan yer varsa üstünde sürükleyip yeni kutu çiz.</p>
+    <p id="status" role="status"></p>
+    <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" hidden>
+  </section>
+
+  <aside id="panel" aria-label="Ayarlar">
+    <fieldset id="kinds">
+      <legend>Ne kapatılsın?</legend>
+    </fieldset>
+
+    <div class="group">
+      <label class="field">Yöntem
+        <select id="method"></select>
+      </label>
+      <label class="field" id="baseRow">Uygulanan yöntem
+        <select id="base"></select>
+      </label>
+      <label class="field" id="strengthRow"><span class="row"><span id="strengthLabel"></span><output id="strengthOut"></output></span>
+        <input id="strength" type="range">
+      </label>
+      <label class="field" id="blocksRow"><span class="row"><span>Kutu başına blok</span><output id="blocksOut"></output></span>
+        <input id="blocks" type="range" min="2" max="32" step="1" value="8">
+        <span class="ends"><span>güçlü</span><span>zayıf</span></span>
+      </label>
+      <label class="check" id="autoRow"><input id="auto" type="checkbox" checked> Bloğu kutunun boyutuna göre ayarla</label>
+    </div>
+
+    <div id="protection" data-level="none" aria-live="polite">
+      <p class="verdict" id="verdict"></p>
+      <p id="why"></p>
+      <button id="fix" class="quiet" hidden>Güvenli ayara geç</button>
+    </div>
+
+    <details>
+      <summary>Gelişmiş ayarlar</summary>
+      <label class="field"><span class="row"><span>Kutuyu büyüt</span><output id="expandOut"></output></span>
+        <input id="expand" type="range" min="0" max="0.6" step="0.05" value="0.2">
+      </label>
+      <label class="field">Şekil
+        <select id="shape"><option value="rect">Dikdörtgen</option><option value="ellipse">Elips</option></select>
+      </label>
+      <label class="field"><span class="row"><span>Kenar yumuşatma</span><output id="featherOut"></output></span>
+        <input id="feather" type="range" min="0" max="0.5" step="0.05" value="0">
+      </label>
+      <label class="field" id="implRow">Gerçekleme
+        <select id="impl"><option value="cv">OpenCV</option><option value="manual">Elle yazılmış (yavaş)</option></select>
+      </label>
+      <label class="field" id="angleRow"><span class="row"><span>Açı</span><output id="angleOut"></output></span>
+        <input id="angle" type="range" min="0" max="180" step="5" value="0">
+      </label>
+      <label class="field" id="seedRow">Tohum
+        <input id="seed" type="number" min="0" max="1000000" value="0">
+      </label>
+      <dl id="metrics">
+        <div><dt>Sansürleme süresi</dt><dd id="mMs">–</dd></div>
+        <div><dt>SSIM (kutu içi)</dt><dd id="mSsim">–</dd></div>
+        <div><dt>PSNR (kutu içi)</dt><dd id="mPsnr">–</dd></div>
+        <div><dt>Kutu dışında değişen piksel</dt><dd id="mLeak">–</dd></div>
+      </dl>
+    </details>
+
+    <button id="save" class="primary" disabled>Sansürlü fotoğrafı indir</button>
+  </aside>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

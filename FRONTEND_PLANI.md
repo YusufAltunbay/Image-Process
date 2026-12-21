@@ -1,6 +1,6 @@
 # Frontend planı
 
-Dal: `feature/frontend`. Durum: **taslak, onay bekliyor**.
+Dal: `feature/frontend`. Durum: adım 1–4 tamam (fotoğraf ekranı), sırada video ekranı.
 
 ## 1. Amaç
 
@@ -26,7 +26,7 @@ istemediğinin sansürünü kaldır → bu ayarın gerçekten koruyup korumadı�
 | **FastAPI + düz JS (öneri)** | Tam kontrol, Python kodu aynen kullanılır, tek komutla açılır | Arayüzü sıfırdan yazıyoruz |
 | FastAPI + React | Büyük projede düzenli | Node ve derleme adımı; bu boyutta gereksiz, Ersin'in de kurması gerekir |
 
-Yeni bağımlılıklar: `fastapi`, `uvicorn`, `python-multipart`. `app.py` yeni arayüz onun yaptığı her şeyi yapana
+Yeni bağımlılıklar: `fastapi`, `uvicorn` (testler için `httpx`). `app.py` yeni arayüz onun yaptığı her şeyi yapana
 kadar durur; sunumda yedek olur. Ersin de bu sırada onun üstünde çalışmaya devam edebilir.
 
 ## 4. Ekranlar

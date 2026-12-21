@@ -129,6 +129,21 @@ python scripts/run_experiments.py --data data/lfw --embedder sface --sface-model
 - SFace modeli: [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (`face_recognition_sface_2021dec.onnx`).
 - Grafik renkleri yönteme sabit bağlıdır (mosaic mavi, gaussian turuncu, ...), doğrulanmış bir paletten gelir; renk körlüğü için her yöntemin kendi işareti ve doğrudan etiketi vardır.
 
+## Web arayüzü (`web/`)
+
+```
+python -m web          # http://localhost:8000
+```
+
+Yeni arayüz (FastAPI + düz HTML/JS, derleme adımı yok); plan: [FRONTEND_PLANI.md](FRONTEND_PLANI.md). Şimdilik yalnızca
+fotoğraf; video ve canlı kamera için aşağıdaki Streamlit arayüzü kullanılır.
+
+- Bulunan yüz, plaka ve ekranlar fotoğrafın üstünde türüne göre renkli kutuyla gösterilir. Kutuya tıklamak sansürü
+  kaldırır veya geri koyar; sürüklemek elle yeni kutu çizer.
+- **Koruma göstergesi** (`ui/protection.py`): seçilen ayarı LFW deneyinin güvenli eşikleriyle karşılaştırır. Eşikler
+  146 px'lik yüz kutusunda ölçüldüğü için şiddet kutu boyutuna oranlanır; sonuç bir tahmindir ve yalnızca yüz içindir.
+- Fotoğraflar yalnızca bellekte tutulur (son 8 tanesi), diske yazılmaz; sunucu yalnızca `localhost`'u dinler.
+
 ## Arayüz (`app.py`, Streamlit)
 
 ```
