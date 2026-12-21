@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 
 from .base import Box, Detector
+from .ort import make_session
 from .paths import cv_safe_path
 
 MODELS = Path(__file__).resolve().parent.parent / "models"
@@ -46,8 +47,7 @@ class YoloPlateDetector(Detector):
             input_size = int(parts[0]) if parts else 640
         self.session, self.net = None, None
         try:
-            import onnxruntime as ort
-            self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+            self.session = make_session(model_path)
             self.input_name = self.session.get_inputs()[0].name
         except ImportError:
             try:

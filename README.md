@@ -125,7 +125,8 @@ det = exempt_detector(det, matcher)                    # YuNet parçası kişi h
 - **Mahremiyet yönü:** yanlış kabul (bir yabancıyı açık bırakmak) yanlış redden (kullanıcıyı sansürlemek) çok daha kötüdür; belirsiz her durum **sansürlenir** (eşleşmeyen, hizalanamayan, gömmesi alınamayan yüz; varsayılan olarak en iyi eşleşmeden fazlası).
 - **Eşik:** kosinüs benzerliği 0.40 (OpenCV'nin önerdiği 0.363'ün biraz üstü). Videoda poz değişince kullanıcı kısa süre sansürlenmesin diye iki eşikli karar: bir önceki tespitte açık bırakılmış yüzle örtüşen yüz 0.8×eşikle açık kalır. Bağımsız görüntüler arasında `analyze(img, reset=True)`.
 - **Boyut kapıları:** yabancı çiftleri 15-23 px'lik küçük yüzlerde 0.40-0.57 benzerlik verdi (gerçek yanlış kabul ihtimali); bu yüzden 48 px'ten dar aday yüz **asla** açık bırakılmaz, 64 px'ten küçük veya düşük güvenli referans reddedilir. Eldeki 17 gerçek yüzde (>= 40 px) yabancı benzerliği <= 0.31 kaldı.
-- **Sınırlar:** ölçüm küçük bir kümeyle (5-6 ayrı kimlik) ve aynı kişinin başka bir fotoğrafı olmadan yapıldı; kabaca bir tahmindir, resmî doğruluk değildir. Profil, ±30°'den fazla dönük, gözleri kapalı veya bulanık yüzde kullanıcı kolayca reddedilir (yani sansürlenir; kabul edilebilir yön). Biyometrik veridir: yalnızca kendi (veya rızası olan) kişinin fotoğrafını referans olarak kullanın.
+- **LFW ölçümü** (`scripts/eval_exempt_lfw.py`)**:** 500 kişinin ikişer farklı fotoğrafında 0.40 eşikle kişi %97.0 tanınıyor, yabancı çiftlerin %0.019'u (yaklaşık 5000'de 1) karışıyor; 0.45'te %95.6 ve %0.002. LFW yüzleri büyük ve çoğu önden; zor pozda tanınma daha düşüktür.
+- **Sınırlar:** boyut kapılarının ölçümü küçük bir kümeyle (5-6 ayrı kimlik) ve aynı kişinin başka bir fotoğrafı olmadan yapıldı; kabaca bir tahmindir, resmî doğruluk değildir. Profil, ±30°'den fazla dönük, gözleri kapalı veya bulanık yüzde kullanıcı kolayca reddedilir (yani sansürlenir; kabul edilebilir yön). Biyometrik veridir: yalnızca kendi (veya rızası olan) kişinin fotoğrafını referans olarak kullanın.
 
 ## Deneyler ve grafikler (`scripts/run_experiments.py`, `evaluation/plots.py`)
 
@@ -151,6 +152,33 @@ python scripts/run_experiments.py --data data/lfw --embedder sface --sface-model
 - `--demo`/`pixel` embedder sonuçları gerçek bir yüz tanıma modelini temsil etmez; `results.md` bunu belirtir.
 - SFace modeli: [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (`face_recognition_sface_2021dec.onnx`).
 - Grafik renkleri yönteme sabit bağlıdır (mosaic mavi, gaussian turuncu, ...), doğrulanmış bir paletten gelir; renk körlüğü için her yöntemin kendi işareti ve doğrudan etiketi vardır.
+
+## Web arayüzü (`web/`)
+
+```
+python -m web          # http://localhost:8000
+```
+
+Yeni arayüz (FastAPI + düz HTML/JS, derleme adımı yok); plan: [FRONTEND_PLANI.md](FRONTEND_PLANI.md). Fotoğraf, video
+ve canlı kamera aynı ekranda açılır.
+
+- Bulunan yüz, plaka ve ekranlar fotoğrafın üstünde türüne göre renkli kutuyla gösterilir. Kutuya tıklamak sansürü
+  kaldırır veya geri koyar; sürüklemek elle yeni kutu çizer.
+- **Koruma göstergesi** (`ui/protection.py`): seçilen ayarı LFW deneyinin güvenli eşikleriyle karşılaştırır. Eşikler
+  146 px'lik yüz kutusunda ölçüldüğü için şiddet kutu boyutuna oranlanır; sonuç bir tahmindir ve yalnızca yüz içindir.
+- Fotoğraflar yalnızca bellekte tutulur (son 8 tanesi), diske yazılmaz; sunucu yalnızca `localhost`'u dinler.
+- **Canlı kamera:** görüntü sunucuda sansürlenip gelir, kaydedilmez. Özgün görüntü yalnızca "Karşılaştır" veya "Özgün"
+  seçilince gönderilir. Sekme kapanınca kamera 5 saniye içinde kapanır. Yüz her karede
+  aranır; plaka (`plate-fast`) ve ekran modelleri arka planda çalışır, kutuları aradaki karelerde takip edilir.
+- **Sonuçlar:** sağ üstteki düğme; yeniden tanıma, kalite, tespit ve kişi tanıma ölçümleri. Sayılar `results/`
+  dosyalarından okunur, deney yeniden çalıştırılınca sunucuyu yeniden başlatmak yeter.
+- **Kişiyi açık bırakma:** "Kişi ekle" ile referans fotoğraf verilir; o kişi fotoğrafta, videoda ve canlı kamerada
+  kapatılmaz (`detection/identity.py`). Fotoğraf saklanmaz, yalnızca yüz gömmesi ve küçük yüz resmi bellekte durur.
+  Canlıda yüz her karede aranır; yüzler yerinden oynamadıkça tanıma 5 karede bir yenilenir.
+- **Video:** önce bir kare önizleme olarak açılır, ayar onda denenir. İşleme arka planda sürer, iptal edilebilir. Videolar
+  geçici klasörde durur, yeni video açılınca (son 2 tanesi kalır) ve sunucu Ctrl+C ile kapanınca silinir
+  (zorla kapatılırsa bir günden eski kalıntılar sonraki açılışta silinir). Çıktıda ses yoktur;
+  tarayıcıda oynatmak için `ffmpeg` gerekir.
 
 ## Arayüz (`app.py`, Streamlit)
 

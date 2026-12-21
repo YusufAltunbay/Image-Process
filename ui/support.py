@@ -1,6 +1,7 @@
 """Streamlit arayüzünün mantığı (Streamlit'ten bağımsız, test edilebilir)."""
 import shutil
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 
@@ -142,11 +143,18 @@ def draw_exempt(img, items, color=(0, 140, 255), label="acik"):
     return out
 
 
-def anonymize_video(src, dst, detector, method, strength, detect_every=5, expand=0.2, tracker="template", **opts):
+def anonymize_video(src, dst, detector, method, strength, detect_every=5, expand=0.2, tracker="template",
+                    on_frame=None, **opts):
     """Videoyu işleyip dst'ye yazar. tracker: 'template' | 'mil' | 'yok'. İstatistik döner (frames, fps, ...).
+    on_frame(): her karede çağrılır (ilerleme); istisna fırlatırsa işlem durur.
     Kutu genişletme VideoAnonymizer'da yapılır (anonymize'a expand verilmez)."""
     s, kw = call_args(method, strength, **opts)
-    va = VideoAnonymizer(detector, lambda f, b: anonymize(f, b, method, s, **kw),
+
+    def process(frame, boxes):
+        if on_frame:
+            on_frame()
+        return anonymize(frame, boxes, method, s, **kw)
+    va = VideoAnonymizer(detector, process,
                          detect_every=detect_every, expand=expand, use_tracker=tracker != "yok",
                          tracker="template" if tracker == "yok" else tracker)
     return process_video(str(src), str(dst), va)
@@ -158,7 +166,9 @@ def reencode_h264(src, dst) -> bool:
     exe = shutil.which("ffmpeg")
     if not exe:
         return False
-    cmd = [exe, "-y", "-loglevel", "error", "-i", str(src), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+    cmd = [exe, "-y", "-loglevel", "error", "-i", str(src),
+           "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2",  # yuv420p tek sayılı boyutu kabul etmez
+           "-c:v", "libx264", "-pix_fmt", "yuv420p",
            "-movflags", "+faststart", str(dst)]
     try:
         subprocess.run(cmd, check=True, capture_output=True, timeout=600)
@@ -176,7 +186,14 @@ def parse_camera_source(text):
 def camera_frames(source=0, mirror=False, max_width=960, max_frames=None):
     """Kameradan (veya video dosyasından/URL'den) kare üreten üreteç. Bitince/kapatılınca kamerayı bırakır.
     max_width'ten geniş kareler orantılı küçültülür (canlı işleme hızı için). Açılamazsa OSError."""
-    cap = cv2.VideoCapture(source)
+    cap = None
+    if isinstance(source, int) and sys.platform == "win32":  # varsayılan arka uç (MSMF) kamerayı çok geç açabiliyor
+        cap = cv2.VideoCapture(source, cv2.CAP_DSHOW)
+        if not cap.isOpened():
+            cap.release()
+            cap = None
+    if cap is None:
+        cap = cv2.VideoCapture(source)
     if not cap.isOpened():
         cap.release()
         raise OSError(f"Kamera/video açılamadı: {source}")

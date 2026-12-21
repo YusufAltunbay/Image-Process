@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mahremiyet Koruma</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Mahremiyet Koruma</h1>
+  <div class="views" role="radiogroup" aria-label="Görünüm" id="views" hidden>
+    <label><input type="radio" name="view" value="edit" checked><span>Sansürlü</span></label>
+    <label><input type="radio" name="view" value="compare"><span>Karşılaştır</span></label>
+    <label><input type="radio" name="view" value="original"><span>Özgün</span></label>
+  </div>
+  <button id="closeCam" class="quiet" hidden>Kamerayı kapat</button>
+  <button id="new" class="quiet" hidden>Başka dosya</button>
+  <button id="toResults" class="quiet">Sonuçlar</button>
+</header>
+
+<main>
+  <section id="stage" aria-label="Fotoğraf">
+    <div id="empty">
+      <p class="lead">Fotoğraf veya video bırak</p>
+      <p>Yüzler, plakalar ve ekranlar bulunup kapatılır. Dosyan bu bilgisayardan çıkmaz.</p>
+      <div class="starts">
+        <button id="pick" class="primary">Dosya seç</button>
+        <button id="camera" class="primary">Kamerayı aç</button>
+      </div>
+      <label class="sample">veya örnek aç
+        <select id="samples"><option value="">Seç…</option></select>
+      </label>
+    </div>
+    <div id="frame" hidden>
+      <img id="after" alt="Sansürlü fotoğraf" draggable="false">
+      <img id="before" alt="Özgün fotoğraf" draggable="false">
+      <video id="vAfter" muted playsinline preload="auto" hidden></video>
+      <video id="vBefore" muted playsinline preload="auto" hidden></video>
+      <div id="boxes"></div>
+      <div id="rubber" hidden></div>
+      <div id="divider" hidden></div>
+    </div>
+    <input id="split" type="range" min="0" max="100" step="0.1" value="50" aria-label="Karşılaştırma çizgisi" hidden>
+    <div id="transport" hidden>
+      <button id="play" class="quiet" hidden>Oynat</button>
+      <input id="seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="Videoda konum">
+      <output id="time"></output>
+    </div>
+    <p id="hint" hidden></p>
+    <p id="status" role="status"></p>
+    <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/bmp,video/*,.mkv,.avi,.mov" hidden>
+  </section>
+
+  <aside id="panel" aria-label="Ayarlar">
+    <div id="settings">
+    <fieldset id="kinds">
+      <legend>Ne kapatılsın?</legend>
+    </fieldset>
+
+    <fieldset id="people">
+      <legend>Kim açık kalsın?</legend>
+      <p id="peopleHelp">Fotoğrafını eklediğin kişi kapatılmaz, diğer yüzlerin hepsi kapatılır. Kişinin rızası olsun.</p>
+      <ul id="peopleList"></ul>
+      <label class="check" id="sameRow" hidden><input id="same" type="checkbox"> Hepsi aynı kişinin fotoğrafı</label>
+      <p id="peopleError" role="alert"></p>
+      <button id="addPerson" class="quiet">Kişi ekle</button>
+      <input id="personFile" type="file" accept="image/jpeg,image/png,image/webp,image/bmp" multiple hidden>
+    </fieldset>
+
+    <div class="group">
+      <label class="field">Yöntem
+        <select id="method"></select>
+      </label>
+      <label class="field" id="baseRow">Uygulanan yöntem
+        <select id="base"></select>
+      </label>
+      <label class="field" id="strengthRow"><span class="row"><span id="strengthLabel"></span><output id="strengthOut"></output></span>
+        <input id="strength" type="range">
+      </label>
+      <label class="field" id="blocksRow"><span class="row"><span>Kutu başına blok</span><output id="blocksOut"></output></span>
+        <input id="blocks" type="range" min="2" max="32" step="1" value="8">
+        <span class="ends"><span>güçlü</span><span>zayıf</span></span>
+      </label>
+      <label class="check" id="autoRow"><input id="auto" type="checkbox" checked> Bloğu kutunun boyutuna göre ayarla</label>
+    </div>
+
+    <div id="protection" data-level="none" aria-live="polite">
+      <p class="verdict" id="verdict"></p>
+      <p id="why"></p>
+      <button id="fix" class="quiet" hidden>Güvenli ayara geç</button>
+    </div>
+
+    <details>
+      <summary>Gelişmiş ayarlar</summary>
+      <label class="field" id="everyRow" hidden><span class="row"><span>Kaç karede bir aransın?</span><output id="everyOut"></output></span>
+        <input id="every" type="range" min="1" max="15" step="1" value="5">
+        <span class="ends"><span>yavaş, dikkatli</span><span>hızlı</span></span>
+      </label>
+      <div id="camRow" class="cam">
+        <label class="field">Kamera
+          <select id="source"><option value="0">1. kamera</option><option value="1">2. kamera</option><option value="2">3. kamera</option></select>
+        </label>
+        <label class="check"><input id="mirror" type="checkbox" checked> Ayna görüntüsü</label>
+      </div>
+      <label class="field" id="thresholdRow" hidden><span class="row"><span>Kişi tanıma eşiği</span><output id="thresholdOut"></output></span>
+        <input id="threshold" type="range" min="0.3" max="0.7" step="0.01" value="0.4">
+        <span class="ends"><span>kolay tanır</span><span>emin olmadan açmaz</span></span>
+      </label>
+      <label class="field"><span class="row"><span>Kutuyu büyüt</span><output id="expandOut"></output></span>
+        <input id="expand" type="range" min="0" max="0.6" step="0.05" value="0.2">
+      </label>
+      <label class="field">Şekil
+        <select id="shape"><option value="rect">Dikdörtgen</option><option value="ellipse">Elips</option></select>
+      </label>
+      <label class="field"><span class="row"><span>Kenar yumuşatma</span><output id="featherOut"></output></span>
+        <input id="feather" type="range" min="0" max="0.5" step="0.05" value="0">
+      </label>
+      <label class="field" id="implRow">Gerçekleme
+        <select id="impl"><option value="cv">OpenCV</option><option value="manual">Elle yazılmış (yavaş)</option></select>
+      </label>
+      <label class="field" id="angleRow"><span class="row"><span>Açı</span><output id="angleOut"></output></span>
+        <input id="angle" type="range" min="0" max="180" step="5" value="0">
+      </label>
+      <label class="field" id="seedRow">Tohum
+        <input id="seed" type="number" min="0" max="1000000" value="0">
+      </label>
+      <dl id="metrics">
+        <div><dt>Sansürleme süresi</dt><dd id="mMs">–</dd></div>
+        <div><dt>SSIM (kutu içi)</dt><dd id="mSsim">–</dd></div>
+        <div><dt>PSNR (kutu içi)</dt><dd id="mPsnr">–</dd></div>
+        <div><dt>Kutu dışında değişen piksel</dt><dd id="mLeak">–</dd></div>
+      </dl>
+    </details>
+    </div>
+
+    <div id="progress" hidden>
+      <p id="progressText" role="status"></p>
+      <progress id="bar" max="1" value="0"></progress>
+      <button id="cancel" class="quiet">İptal</button>
+    </div>
+    <button id="save" class="primary" disabled>Sansürlü fotoğrafı indir</button>
+  </aside>
+</main>
+<div id="results" hidden></div>
+<script src="/static/app.js"></script>
+<script src="/static/results.js"></script>
+</body>
+</html>

@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 
 from .base import Box, Detector
+from .ort import make_session
 from .paths import cv_safe_path
 from .screen import find_screen, is_screen_like
 
@@ -105,8 +106,7 @@ class YoloDetector(Detector):
             model_path = Path(model_path)
             if not model_path.exists():
                 raise FileNotFoundError(f"YOLO modeli bulunamadı: {model_path}. scripts/export_yolo.py çalıştırın.")
-            import onnxruntime as ort
-            session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+            session = make_session(model_path)
         self.session = session
         self._input = session.get_inputs()[0].name
 
