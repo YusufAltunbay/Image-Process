@@ -5,14 +5,18 @@ Mahremiyet için gereken yalnızca ekrandır. Ekranı görüntüden ayrıca bulm
 gerçek fotoğraflarda güvenilir çıkmadı (yanlış küçük dörtgen ekranı kaçırır); bu yüzden kutu şekline
 ve sınıfa dayalı, kaçırmayı tercih etmeyen basit kurallar kullanılır:
 
-- dikey (en-boy < PORTRAIT_ASPECT) `laptop`/`tv` kutusu aslında tablet/telefondur → kutunun tamamı;
-- yatay `laptop`: üst LAPTOP_FRACTION (kalanı klavye tabanı), yatay `tv` (monitör): üst TV_FRACTION
-  (kalanı çene/ayak); `cell phone`: tamamı;
+- dikey (en-boy < PORTRAIT_ASPECT) `tv` kutusu aslında tablet/telefondur → kutunun tamamı. Dikey `laptop`
+  kutusu ise ancak güçlü ve makul bir menteşe bulunursa dizüstü sayılır (yukarıdan çekilmiş dizüstü de dikey
+  kutu verir), aksi hâlde tablettir → tamamı;
+- yatay `laptop`: ekranın alt kenarı (menteşe) görüntüden kestirilir (aşağıdaki `hinge_fraction`);
+  bulunamazsa üst LAPTOP_FRACTION. Yatay `tv` (monitör): üst TV_FRACTION (kalanı çene/ayak);
+  `cell phone`: tamamı;
 - çok yassı/uzun kutular (monitör ayağı, kaide, klavye) ekran değildir ve atılır.
 
 Oranlar ekranın gerçek payının biraz üstünde tutuldu: kaçırmak fazla sansürlemekten pahalıdır.
 Sınır: sınıf adıyla standındaki bir tablet ile açık dizüstü ayrılamaz; tabletin alt kenarı açıkta kalabilir.
 """
+import cv2
 import numpy as np
 
 from .base import Box
@@ -20,6 +24,16 @@ from .base import Box
 LAPTOP_FRACTION = 0.80
 TV_FRACTION = 0.90
 PORTRAIT_ASPECT = 0.9
+# Menteşe araması: kutu yüksekliğinin bu bandında; tepe, taban gürültüsünün üstünde olmalı
+HINGE_BAND = (0.3, 0.9)
+HINGE_MIN_DENSITY = 0.2
+# Dikey 'laptop' kutusu: tablet ile karışmaması için daha güçlü tepe ve ekranın en çok bu kadarı
+PORTRAIT_HINGE_DENSITY = 0.4
+PORTRAIT_HINGE_MAX = 0.8
+HINGE_PEAK_RATIO = 0.85   # en güçlü tepenin bu oranını geçen tepelerden EN ALTTAKİ seçilir (eşitlikte ekranı kaçırmamak için).
+                          # Gerçek dizüstülerde menteşe en güçlü tepeydi; klavye tuş sıraları ve dokunmatik yüzey kenarı daha zayıf
+HINGE_MARGIN = 0.04       # bulunan kenarın altına bırakılan pay (kutu yüksekliğine oran)
+HINGE_MAX = 0.92
 # Bundan yassı/uzun kutular ekran değildir (monitör ayağı/kaidesi, klavye)
 REJECT_ASPECT = 3.2
 
@@ -32,6 +46,32 @@ def is_screen_like(box: Box) -> bool:
     return 1 / REJECT_ASPECT <= w / h <= REJECT_ASPECT
 
 
+def hinge_fraction(gray: np.ndarray, min_density: float = HINGE_MIN_DENSITY) -> float | None:
+    """Dizüstü kutusunda ekranın alt kenarını (menteşe) kutu yüksekliğine oranla kestirir.
+
+    Ekranın alt kenarı kutunun üst-orta bandında en güçlü uzun yatay kenarlardan biridir (klavye ve taban
+    ise altında kalır). Yatay kenar yoğunluğu (satırdaki güçlü dikey-gradyan piksellerinin oranı) çıkarılır;
+    en güçlü tepeye yakın (HINGE_PEAK_RATIO) tepelerden en alttaki + küçük pay alınır. Yeterince belirgin tepe yoksa None (oran tahminine düşülür).
+    """
+    h, w = gray.shape[:2]
+    if h < 40 or w < 40:
+        return None
+    g = cv2.GaussianBlur(gray.astype(np.float32), (0, 0), max(1.0, w / 200))
+    gy = np.abs(cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3))
+    thr = np.percentile(gy, 85)
+    if thr <= 0:
+        return None
+    dens = (gy > thr).mean(axis=1)
+    k = max(3, (h // 80) | 1)
+    dens = np.convolve(dens, np.ones(k) / k, "same")
+    lo, hi = int(HINGE_BAND[0] * h), int(HINGE_BAND[1] * h)
+    band = dens[lo:hi]
+    if band.size == 0 or band.max() < min_density:
+        return None
+    row = lo + int(np.flatnonzero(band >= HINGE_PEAK_RATIO * band.max()).max())
+    return min(HINGE_MAX, row / h + HINGE_MARGIN)
+
+
 def find_screen(img: np.ndarray, box: Box, cls: str = "tv") -> Box:
     """`box` (cihaz kutusu) içindeki ekran bölgesini (x, y, w, h) döndürür; kutu görüntüye kırpılır."""
     x0, y0, bw, bh = (int(v) for v in box)
@@ -40,7 +80,20 @@ def find_screen(img: np.ndarray, box: Box, cls: str = "tv") -> Box:
     if cx2 <= cx1 or cy2 <= cy1:
         return (x0, y0, bw, bh)
     x0, y0, bw, bh = cx1, cy1, cx2 - cx1, cy2 - cy1
-    if cls == "cell phone" or bw / bh < PORTRAIT_ASPECT:
+    if cls == "cell phone":
         return (x0, y0, bw, bh)
-    frac = LAPTOP_FRACTION if cls == "laptop" else TV_FRACTION
+    portrait = bw / bh < PORTRAIT_ASPECT
+    frac = TV_FRACTION
+    if cls == "laptop":
+        gray = img[y0:y0 + bh, x0:x0 + bw]
+        gray = cv2.cvtColor(gray, cv2.COLOR_BGR2GRAY) if gray.ndim == 3 else gray
+        if portrait:
+            f = hinge_fraction(gray, PORTRAIT_HINGE_DENSITY)
+            if f is None or f > PORTRAIT_HINGE_MAX:   # menteşe yok/çok aşağıda: tablet
+                return (x0, y0, bw, bh)
+            frac = f
+        else:
+            frac = hinge_fraction(gray) or LAPTOP_FRACTION
+    elif portrait:
+        return (x0, y0, bw, bh)
     return (x0, y0, bw, max(1, int(round(bh * frac))))

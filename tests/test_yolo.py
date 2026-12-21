@@ -156,12 +156,12 @@ def test_run_video_screens_without_model_is_friendly(tmp_path):
 
 
 # ------------------------------------------------------------ yalnızca ekran bölgesi
-from detection.screen import find_screen, is_screen_like  # noqa: E402
+from detection.screen import find_screen, hinge_fraction, is_screen_like  # noqa: E402
 
 
 def test_find_screen_uses_class_and_shape_rules():
     img = np.full((400, 600, 3), 120, np.uint8)
-    assert find_screen(img, (0, 0, 300, 200), "laptop") == (0, 0, 300, 160)      # yatay dizüstü: üst %80
+    assert find_screen(img, (0, 0, 300, 200), "laptop") == (0, 0, 300, 160)      # menteşe bulunamazsa: üst %80
     assert find_screen(img, (0, 0, 300, 200), "tv") == (0, 0, 300, 180)          # monitör: üst %90
     assert find_screen(img, (10, 10, 100, 180), "cell phone") == (10, 10, 100, 180)
     # dikey 'laptop'/'tv' kutusu tablet/telefondur: tamamı
@@ -189,3 +189,49 @@ def test_detector_returns_only_screen_and_drops_flat_boxes():
     det = YoloDetector(session=FakeSession(out))
     res = det.detect(np.full((640, 640, 3), 120, np.uint8))
     assert (50, 50, 100, 80) in res and (480, 110, 40, 80) in res and len(res) == 2
+
+
+def _laptop(screen_frac, h=200, w=300, seed=1):
+    """Gürültülü arka plan değil: ekran (parlak içerik + koyu çerçeve) üstte, anahtar ızgaralı klavye altta."""
+    rng = np.random.default_rng(seed)
+    img = np.full((h, w, 3), 150, np.uint8)
+    sb = int(h * screen_frac)
+    img[:sb] = 25                                       # çerçeve
+    img[8:sb - 8, 10:w - 10] = (200, 170, 90)           # ekran camı
+    img[12:sb - 12:14, 14:w - 14] = (120, 90, 40)       # ekran içeriğinden satırlar
+    img[sb:h - 6] = (70, 70, 70)                        # klavye tabanı
+    for r in range(sb + 12, h - 14, 16):                # anahtar ızgarası
+        for cx in range(14, w - 20, 18):
+            img[r:r + 10, cx:cx + 14] = rng.integers(20, 60)
+    return img
+
+
+@pytest.mark.parametrize("screen_frac", [0.55, 0.65, 0.75])
+def test_hinge_fraction_finds_screen_bottom_and_keeps_screen(screen_frac):
+    img = _laptop(screen_frac)
+    import cv2
+    f = hinge_fraction(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
+    assert f is not None
+    assert f >= screen_frac - 0.02          # ekran kaçmaz (en önemli ölçüt)
+    assert f <= screen_frac + 0.12          # klavye büyük ölçüde dışarıda
+
+
+def test_hinge_fraction_none_on_flat_or_tiny():
+    assert hinge_fraction(np.full((200, 300), 120, np.uint8)) is None
+    assert hinge_fraction(np.full((20, 20), 120, np.uint8)) is None
+
+
+def test_find_screen_uses_hinge_for_landscape_laptop_only():
+    img = _laptop(0.6)
+    x, y, w, h = find_screen(img, (0, 0, 300, 200), "laptop")
+    assert 0.58 * 200 <= h <= 0.72 * 200
+    assert find_screen(img, (0, 0, 300, 200), "tv") == (0, 0, 300, 180)  # monitör: sabit oran
+
+
+def test_portrait_laptop_with_hinge_is_cut_but_portrait_tablet_is_whole():
+    laptop = _laptop(0.5, h=300, w=200)               # yukarıdan çekilmiş dizüstü: dikey kutu
+    x, y, w, h = find_screen(laptop, (0, 0, 200, 300), "laptop")
+    assert 0.48 * 300 <= h <= 0.7 * 300                # ekran kapsanır, klavye büyük ölçüde dışarıda
+    grad = np.tile(np.linspace(60, 200, 300, dtype=np.uint8)[:, None, None], (1, 200, 3))  # düz tablet ekranı
+    assert find_screen(grad, (0, 0, 200, 300), "laptop") == (0, 0, 200, 300)
+    assert find_screen(grad, (0, 0, 200, 300), "tv") == (0, 0, 200, 300)

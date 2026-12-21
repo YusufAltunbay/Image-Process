@@ -118,9 +118,9 @@ else:
     source = st.radio("Kaynak", ["Örnek görüntü", "Dosya yükle", "Kamera (canlı)"], horizontal=True)
     data, name = None, ""
     if source == "Örnek görüntü":
-        samples = sorted(p for p in (ROOT / "data").glob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
+        samples = {p.name: p for p in sorted((ROOT / "data").glob("*")) if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")}
         if samples:
-            pick = st.selectbox("Örnek", samples, format_func=lambda p: p.name)
+            pick = samples[st.selectbox("Örnek", list(samples))]
             data, name = pick.read_bytes(), pick.name
         else:
             st.info("`data/` klasöründe örnek görüntü yok; dosya yükleyin.")
