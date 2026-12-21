@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 data/wider/
 data/lfw/
+models/yolov8n.onnx

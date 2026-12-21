@@ -4,6 +4,7 @@ import pytest
 
 from detection import get_detector
 from detection.boxes import iou
+from detection.paths import read_image
 from detection.plate import CombinedDetector, PlateDetector
 
 
@@ -67,7 +68,7 @@ def test_face_and_plate_together():
     root = Path(__file__).resolve().parent.parent
     if not (root / "models" / "face_detection_yunet_2023mar.onnx").exists():
         pytest.skip("YuNet modeli yok")
-    img = cv2.copyMakeBorder(cv2.imread(str(root / "data" / "lena.jpg")), 0, 200, 0, 300, cv2.BORDER_CONSTANT,
+    img = cv2.copyMakeBorder(read_image(str(root / "data" / "lena.jpg")), 0, 200, 0, 300, cv2.BORDER_CONSTANT,
                              value=(70, 70, 70))
     gt = draw_plate(img, 520, 560, 260)
     boxes = get_detector("yunet+plate-classic").detect(img)
@@ -82,7 +83,7 @@ def test_real_plates(name):
     import json
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent / "data" / "plates"
-    img = cv2.imread(str(root / name))
+    img = read_image(str(root / name))
     gt = tuple(json.loads((root / "labels.json").read_text(encoding="utf-8"))[name][0])
     boxes = PlateDetector().detect(img)
     cx, cy = gt[0] + gt[2] / 2, gt[1] + gt[3] / 2
@@ -98,7 +99,7 @@ def test_yolo_finds_real_plates(name):
     root = Path(__file__).resolve().parent.parent
     if not (root / "models" / "yolo-v9-t-640-license-plates-end2end.onnx").exists():
         pytest.skip("YOLO plaka modeli yok")
-    img = cv2.imread(str(root / "data" / "plates" / name))
+    img = read_image(str(root / "data" / "plates" / name))
     gt = json.loads((root / "data" / "plates" / "labels.json").read_text(encoding="utf-8"))[name][0]
     cx, cy = gt[0] + gt[2] / 2, gt[1] + gt[3] / 2
     boxes = get_detector("plate").detect(img)
@@ -111,7 +112,7 @@ def test_yolo_no_plate_on_face_photo():
     root = Path(__file__).resolve().parent.parent
     if not (root / "models" / "yolo-v9-t-640-license-plates-end2end.onnx").exists():
         pytest.skip("YOLO plaka modeli yok")
-    assert get_detector("plate").detect(cv2.imread(str(root / "data" / "lena.jpg"))) == []
+    assert get_detector("plate").detect(read_image(str(root / "data" / "lena.jpg"))) == []
 
 
 @pytest.mark.parametrize("name,shear", [("Turkisches_Autokennzeichen_von_Erzurum_.jpg", -0.6),
@@ -123,7 +124,7 @@ def test_yolo_tilted_plate_needs_extra_passes(name, shear):
     root = Path(__file__).resolve().parent.parent
     if not (root / "models" / "yolo-v9-t-640-license-plates-end2end.onnx").exists():
         pytest.skip("YOLO plaka modeli yok")
-    img = cv2.imread(str(root / "data" / "plates" / name))
+    img = read_image(str(root / "data" / "plates" / name))
     x, y, w, h = json.loads((root / "data" / "plates" / "labels.json").read_text(encoding="utf-8"))[name][0]
     H, W = img.shape[:2]
     M = np.array([[1, 0, 0], [shear, 1, max(0, -shear * W)]], float)
@@ -141,6 +142,6 @@ def test_yolo_extra_passes_keep_tight_box():
     root = Path(__file__).resolve().parent.parent
     if not (root / "models" / "yolo-v9-t-640-license-plates-end2end.onnx").exists():
         pytest.skip("YOLO plaka modeli yok")
-    img = cv2.imread(str(root / "data" / "plates" / "Fiat_Palio_in_Pendik_2026.jpg"))
+    img = read_image(str(root / "data" / "plates" / "Fiat_Palio_in_Pendik_2026.jpg"))
     fast = get_detector("plate-fast").detect(img)
     assert fast and get_detector("plate").detect(img)[:len(fast)] == fast

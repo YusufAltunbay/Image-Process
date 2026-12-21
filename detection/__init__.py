@@ -3,12 +3,12 @@ from .base import Box, Detector
 
 def get_detector(name: str = "yunet", **kwargs) -> Detector:
     """İsimle tespitçi oluşturur: 'yunet' (önerilen), 'haar', 'plate' (YOLOv9), 'plate-fast', 'plate-classic'
-    veya birleşimler ('yunet+plate').
+    'screen' (YOLO ile açık bilgisayar/monitör) veya birleşimler ('yunet+plate+screen').
     Birleşimde kwargs yalnızca yüz tespitçisine iletilir."""
     if "+" in name:
         from .plate import CombinedDetector
         parts = name.split("+")
-        return CombinedDetector(*(get_detector(p, **({} if p.startswith("plate") else kwargs)) for p in parts))
+        return CombinedDetector(*(get_detector(p, **({} if p.startswith(("plate", "screen")) else kwargs)) for p in parts))
     if name == "plate":  # eğitilmiş YOLOv9 (önerilen)
         from .plate_yolo import YoloPlateDetector
         return YoloPlateDetector(**kwargs)
@@ -24,5 +24,8 @@ def get_detector(name: str = "yunet", **kwargs) -> Detector:
     if name == "haar":
         from .haar import HaarFaceDetector
         return HaarFaceDetector(**kwargs)
+    if name == "screen":  # COCO YOLOv8n: laptop + tv (monitör); models/yolov8n.onnx (scripts/export_yolo.py)
+        from .yolo import YoloDetector
+        return YoloDetector(**kwargs)
     raise ValueError(f"Bilinmeyen tespitçi: {name}. Seçenekler: yunet, haar, plate, plate-fast, plate-classic, "
-                     "yunet+plate")
+                     "screen, yunet+plate")

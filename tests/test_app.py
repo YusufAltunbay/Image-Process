@@ -101,7 +101,9 @@ def test_app_ellipse_feather_and_expand():
 
 def test_sample_image_detects_a_face():
     at = _app()
-    assert int(at.metric[0].value) >= 1       # data/lena.jpg (ilk örnek) üzerinde YuNet en az 1 yüz bulur
+    sb = next(s for s in at.selectbox if s.label == "Örnek")   # data/ içeriği değişebilir: lena.jpg'i açıkça seç
+    at = sb.select("lena.jpg").run()
+    assert int(at.metric[0].value) >= 1       # data/lena.jpg üzerinde YuNet en az 1 yüz bulur
 
 
 @pytest.mark.parametrize("tracker", ["template", "yok"])

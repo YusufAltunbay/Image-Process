@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from detection.boxes import iou  # noqa: E402
+from detection.paths import read_image  # noqa: E402
 from detection import get_detector  # noqa: E402
 
 
@@ -43,7 +44,7 @@ def main():
 
     rows, tiles, hit, total, extra = [], [], 0, 0, 0
     for name in sorted(labels):
-        img = cv2.imread(str(ROOT / "data" / "plates" / name))
+        img = read_image(str(ROOT / "data" / "plates" / name))
         boxes, gts = det.detect(img), [tuple(b) for b in labels[name]]
         found = [any(covers(b, g) for b in boxes) for g in gts]
         fp = [b for b in boxes if not any(covers(b, g) for g in gts)]
@@ -65,7 +66,7 @@ def main():
     test_files = sorted((ROOT / "data" / "plates_test").glob("*.jpg"))
     tiles, n_any = [], 0
     for f in test_files:
-        img = cv2.imread(str(f))
+        img = read_image(str(f))
         boxes = det.detect(img)
         n_any += bool(boxes)
         for x, y, w, h in boxes:
@@ -83,7 +84,7 @@ def main():
         fs = sorted((ROOT / "data" / "wider" / "WIDER_val" / "images").glob("*/*.jpg"))
         random.Random(1).shuffle(fs)
         t0 = time.perf_counter()
-        n_fp = sum(len(det.detect(cv2.imread(str(f)))) > 0 for f in fs[:a.wider])
+        n_fp = sum(len(det.detect(read_image(str(f)))) > 0 for f in fs[:a.wider])
         ms = 1000 * (time.perf_counter() - t0) / max(1, min(a.wider, len(fs)))
         wider_line = (f"- WIDER Face (plaka etiketi yok, {min(a.wider, len(fs))} rastgele resim): "
                       f"**{n_fp}** resimde en az bir kutu. Ortalama {ms:.0f} ms/resim.")
