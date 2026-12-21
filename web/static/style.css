@@ -134,6 +134,43 @@ button { cursor: pointer; border-radius: 6px; padding: 8px 14px; border: 1px sol
 .primary:disabled { opacity: .45; cursor: default; }
 #save { margin-top: auto; }
 
+.showing-results :is(#views, #closeCam, #new) { display: none !important; }
+#results { flex: 1; min-height: 0; overflow-y: auto; padding: 32px 24px 64px; }
+.page { max-width: 1080px; margin: 0 auto; display: grid; gap: 56px; }
+.page > * { min-width: 0; }
+.page section { display: grid; gap: 16px; }
+.page h2 { margin: 0; font: 600 28px/1.15 var(--display); text-wrap: balance; }
+.page p { max-width: 72ch; }
+.page .note { font-size: 14px; color: var(--muted); }
+.intro { display: flex; gap: 20px; align-items: flex-start; }
+.intro figure { margin: 0; flex: none; width: 96px; }
+.intro figcaption { font-size: 13px; line-height: 1.3; color: var(--muted); margin-top: 6px; }
+#results img { display: block; border-radius: 6px; }
+.methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 36px 32px; margin: 12px 0; }
+.method { display: grid; gap: 4px; min-width: 0; }
+.method h3 { margin: 0; font: 600 20px/1.2 var(--display); }
+.method .yes { color: var(--accent); }
+.method .no { color: var(--bad); }
+.look { display: flex; gap: 12px; align-items: center; margin: 8px 0 4px; }
+.look p { min-height: 4.6em; }
+.look b { display: block; font: 600 20px/1.3 var(--display); }
+.look span { font-size: 14px; color: var(--muted); }
+.method svg { width: 100%; height: auto; cursor: ew-resize; touch-action: pan-y; border-radius: 4px; }
+.method text { font: 12px var(--body); fill: var(--muted); }
+.method .zone { fill: var(--ok-bg); }
+.method .grid { stroke: var(--line); }
+.method .cursor { stroke: var(--muted); stroke-dasharray: 3 3; }
+.method polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.method circle { fill: var(--panel); stroke: var(--accent); stroke-width: 2; }
+.method circle.safe { fill: var(--accent); }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 9px 16px 9px 0; text-align: left; font-weight: 400; border-bottom: 1px solid var(--line); white-space: nowrap; }
+thead th { font-size: 13px; color: var(--muted); }
+tr.used > * { font-weight: 600; }
+.bar { display: inline-block; width: 120px; height: 10px; margin-right: 10px; background: var(--line); border-radius: 0 4px 4px 0; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
+
 @media (max-width: 800px) {
   html, body { height: auto; }
   header { flex-wrap: wrap; }

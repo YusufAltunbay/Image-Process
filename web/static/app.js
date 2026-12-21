@@ -51,6 +51,7 @@ async function open(request, { isVideo = false, keepVideo = false } = {}) {
     cancelVideo();
   }
   closeLive();
+  if (location.hash) location.hash = "";                  // sonuçlar ekranına bırakılan dosya da açılsın
   const seq = ++loadSeq;
   if (!keepVideo) status("Açılıyor…");
   try {

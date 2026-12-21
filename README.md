@@ -170,6 +170,8 @@ ve canlı kamera aynı ekranda açılır.
 - **Canlı kamera:** görüntü sunucuda sansürlenip gelir, kaydedilmez. Özgün görüntü yalnızca "Karşılaştır" veya "Özgün"
   seçilince gönderilir. Sekme kapanınca kamera 5 saniye içinde kapanır. Yüz her karede
   aranır; plaka (`plate-fast`) ve ekran modelleri arka planda çalışır, kutuları aradaki karelerde takip edilir.
+- **Sonuçlar:** sağ üstteki düğme; yeniden tanıma, kalite, tespit ve kişi tanıma ölçümleri. Sayılar `results/`
+  dosyalarından okunur, deney yeniden çalıştırılınca sunucuyu yeniden başlatmak yeter.
 - **Kişiyi açık bırakma:** "Kişi ekle" ile referans fotoğraf verilir; o kişi fotoğrafta, videoda ve canlı kamerada
   kapatılmaz (`detection/identity.py`). Fotoğraf saklanmaz, yalnızca yüz gömmesi ve küçük yüz resmi bellekte durur.
   Canlıda yüz her karede aranır; yüzler yerinden oynamadıkça tanıma 5 karede bir yenilenir.

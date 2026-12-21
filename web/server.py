@@ -28,7 +28,7 @@ from detection.boxes import expand_box
 from detection.yolo import DEFAULT_MODEL as SCREEN_MODEL
 from ui.protection import assess
 from ui.support import BASES, SPECS, decode_image, encode_png, final_boxes, run
-from web import live
+from web import live, results
 from web.people import People
 from web.videos import VideoStore
 
@@ -435,6 +435,14 @@ def stop_live(session_id: str):
         if _live and _live.id == session_id:
             _live.stop()
     return {}
+
+
+@app.get("/api/results")
+def get_results():
+    try:
+        return results.load()
+    except (OSError, KeyError, TypeError, ValueError) as e:
+        raise HTTPException(500, f"results/ klasöründeki deney dosyaları okunamadı: {e}") from e
 
 
 @app.get("/")

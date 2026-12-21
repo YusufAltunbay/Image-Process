@@ -474,3 +474,16 @@ def test_live_faces_reuse_identity_only_while_faces_stay_put(no_people, monkeypa
     assert len(calls) == 3 and r["exempt_people"] == [0] and r["censor"]
     live.analyze(np.roll(group, 200, axis=1))
     assert len(calls) == 4                                    # yüzler yerinden oynadı
+
+
+# ---- sonuçlar ekranı
+def test_results_match_experiment_files():
+    r = client.get("/api/results").json()
+    m = r["reid"]["methods"]
+    assert set(m) == set(THRESHOLDS) and {k: v["safe"] for k, v in m.items()} == THRESHOLDS
+    for v in m.values():                                      # "güvenli" = bu ayar ve sonrası %10'un altında
+        assert all((p["rank1"] <= 0.1 * r["reid"]["baseline"]) for p in v["points"] if v["safe"] and p["strength"] >= v["safe"])
+    assert len({p["face"] for v in m.values() for p in v["points"]}) == sum(len(v["points"]) for v in m.values())
+    assert any(abs(s["threshold"] - r["faces"]["used"]) < 1e-3 for s in r["faces"]["sweep"])
+    assert [p["total"] for p in r["plates"]] == [7, 7, 7] and all(p["ms"] > 0 for p in r["plates"])
+    assert any(p["threshold"] == r["people"]["used"] for p in r["people"]["rows"])

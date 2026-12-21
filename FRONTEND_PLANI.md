@@ -1,6 +1,6 @@
 # Frontend planı
 
-Dal: `feature/frontend`. Durum: adım 1–6 ve kişi seçme tamam, sırada sonuçlar ekranı.
+Dal: `feature/frontend`. Durum: ekranların hepsi ve kişi seçme tamam, sırada sunum provası.
 
 ## 1. Amaç
 
@@ -73,6 +73,7 @@ dosya açmaya gerek kalmaz.
 | `POST /api/images/{id}/render` | Kutular + yöntem + şiddet → sansürlü görüntü ve metrikler |
 | `POST /api/videos`, `GET /api/videos/{id}` | Videoyu arka planda işler; ilerleme ve sonuç |
 | `POST /api/live`, `GET /api/live/{id}/frame`, `DELETE /api/live/{id}` | Kamerayı açma/ayar değiştirme, sıradaki kare, kapatma |
+| `GET /api/results` | Sonuçlar ekranının verisi, `results/` dosyalarından |
 | `GET /api/config` | Yöntemler, aralıklar (`SPECS`), güvenli eşikler |
 
 Tespit fotoğraf başına bir kez çalışır (plaka ~0,3 sn); şiddet değişince yalnızca `render` çağrılır.
