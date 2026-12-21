@@ -66,7 +66,7 @@ with st.sidebar:
         st.caption("Elips köşeleri orijinal kalır; tam kapatmak için kutu genişletmeyi artırın.")
 
     st.subheader("Tespit")
-    DETECTORS = {"yunet": "Yüz (YuNet)", "yunet+plate": "Yüz + plaka", "plate": "Yalnızca plaka",
+    DETECTORS = {"yunet+plate": "Yüz + plaka", "yunet": "Yüz (YuNet)", "plate": "Yalnızca plaka",
                  "plate-classic": "Yalnızca plaka (klasik yöntem)", "haar": "Yüz (Haar)"}
     det_name = st.selectbox("Tespitçi", list(DETECTORS), format_func=DETECTORS.get,
                             help="YuNet yan profil ve küçük yüzlerde daha başarılıdır. Plaka: eğitilmiş YOLOv9 modeli. "
@@ -184,7 +184,8 @@ else:
                     "Görüntü bu bilgisayardaki kameradan okunur, kaydedilmez.")
         else:
             s_l, kw_l = call_args(method, strength, shape=shape, feather=feather, base=base, **opts)
-            va = VideoAnonymizer(load_detector(det_name), lambda f, b: anonymize(f, b, method, s_l, **kw_l),
+            live_det = {"plate": "plate-fast", "yunet+plate": "yunet+plate-fast"}.get(det_name, det_name)
+            va = VideoAnonymizer(load_detector(live_det), lambda f, b: anonymize(f, b, method, s_l, **kw_l),
                                  detect_every=cam_every, expand=expand, tracker="template")
             cl, cr = st.columns(2)
             cl.caption("Sansürsüz")

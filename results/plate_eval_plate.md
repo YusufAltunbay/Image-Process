@@ -1,8 +1,8 @@
 # Plaka tespiti değerlendirmesi: `plate`
 
 - Etiketli plakalar (`data/plates/`, Wikimedia Commons): **7/7** bulundu, etiket dışı fazladan kutu: 8 (etiketlenmemiş gerçek plakalar da dahil olabilir)
-- Ayrı test seti (`data/plates_test/`, ayarlamada kullanılmadı, etiketsiz): 11/14 resimde en az bir kutu. Doğruluğu `plate_eval_plate_test.jpg` üzerinde gözle kontrol edin.
-- WIDER Face (plaka etiketi yok, 200 rastgele resim): **5** resimde en az bir kutu. Ortalama 45 ms/resim.
+- Ayrı test seti (`data/plates_test/`, ayarlamada kullanılmadı, etiketsiz): 12/14 resimde en az bir kutu. Doğruluğu `plate_eval_plate_test.jpg` üzerinde gözle kontrol edin.
+- WIDER Face (plaka etiketi yok, 200 rastgele resim): **14** resimde en az bir kutu. Ortalama 295 ms/resim.
 
 | Görüntü | Bulunan | Fazladan |
 |---|---|---|

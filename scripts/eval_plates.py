@@ -1,7 +1,7 @@
 """Plaka tespitçisini data/plates/ üzerindeki elle etiketli plakalarla ve WIDER Face'teki
 yanlış alarmlarla değerlendirir.
 
-Kullanım:  python scripts/eval_plates.py [--detector plate|plate-classic] [--wider 200]
+Kullanım:  python scripts/eval_plates.py [--detector plate|plate-fast|plate-classic] [--wider 200]
 Çıktı: results/plate_eval_<tespitçi>.md ve .jpg (kırmızı: tespit, yeşil: etiket),
        results/plate_eval_<tespitçi>_test.jpg (ayrı test seti, etiketsiz: gözle kontrol için)
 
@@ -34,7 +34,7 @@ def covers(det, gt):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--detector", default="plate", choices=["plate", "plate-classic"])
+    p.add_argument("--detector", default="plate", choices=["plate", "plate-fast", "plate-classic"])
     p.add_argument("--wider", type=int, default=200, help="Yanlış alarm için WIDER resim sayısı (0 = atla)")
     a = p.parse_args()
     labels = json.loads((ROOT / "data" / "plates" / "labels.json").read_text(encoding="utf-8"))

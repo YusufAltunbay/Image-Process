@@ -112,3 +112,35 @@ def test_yolo_no_plate_on_face_photo():
     if not (root / "models" / "yolo-v9-t-640-license-plates-end2end.onnx").exists():
         pytest.skip("YOLO plaka modeli yok")
     assert get_detector("plate").detect(cv2.imread(str(root / "data" / "lena.jpg"))) == []
+
+
+@pytest.mark.parametrize("name,shear", [("Turkisches_Autokennzeichen_von_Erzurum_.jpg", -0.6),
+                                        ("Mercedes_Benz_MB800_TR_.jpg", 0.6), ("Fiat_Palio_in_Pendik_2026.jpg", -0.7)])
+def test_yolo_tilted_plate_needs_extra_passes(name, shear):
+    """Çok eğik plaka: tek geçiş (plate-fast) kaçırır, aynalı/döndürülmüş geçişler (plate) bulur."""
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    if not (root / "models" / "yolo-v9-t-640-license-plates-end2end.onnx").exists():
+        pytest.skip("YOLO plaka modeli yok")
+    img = cv2.imread(str(root / "data" / "plates" / name))
+    x, y, w, h = json.loads((root / "data" / "plates" / "labels.json").read_text(encoding="utf-8"))[name][0]
+    H, W = img.shape[:2]
+    M = np.array([[1, 0, 0], [shear, 1, max(0, -shear * W)]], float)
+    img = cv2.warpAffine(img, M, (W, int(H + abs(shear) * W)), borderValue=(114, 114, 114))
+    cx, cy = M @ [x + w / 2, y + h / 2, 1]
+
+    def hit(det):
+        return any(b[0] <= cx <= b[0] + b[2] and b[1] <= cy <= b[1] + b[3] for b in get_detector(det).detect(img))
+    assert not hit("plate-fast") and hit("plate")
+
+
+def test_yolo_extra_passes_keep_tight_box():
+    """Düz geçişin bulduğu plakada ek geçişler kutuyu büyütmez veya çoğaltmaz."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    if not (root / "models" / "yolo-v9-t-640-license-plates-end2end.onnx").exists():
+        pytest.skip("YOLO plaka modeli yok")
+    img = cv2.imread(str(root / "data" / "plates" / "Fiat_Palio_in_Pendik_2026.jpg"))
+    fast = get_detector("plate-fast").detect(img)
+    assert fast and get_detector("plate").detect(img)[:len(fast)] == fast
