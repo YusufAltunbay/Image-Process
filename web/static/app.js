@@ -9,6 +9,8 @@ let searching = false;      // tespit bitmeden indirme açılmaz: yüzleri henü
 const kindOn = { face: true, plate: true, screen: true, manual: true };
 // Video: image, videonun önizleme karesidir. stage: "preview" | "working" | "done"
 let video = null;
+// Canlı kamera: {id, n, last}. image yalnızca kare boyutunu taşır
+let live = null;
 let renderCtl = null, renderTimer = 0, loadSeq = 0, originalUrl = "", resultUrl = "";
 
 // ---------------------------------------------------------------- sunucu
@@ -34,7 +36,8 @@ function status(text, error = false) {
 }
 
 function showHint() {
-  $("hint").textContent = video ? "Bu yalnızca önizleme. Çubuğu kaydırıp başka karelere de bak, sonra videoyu sansürle."
+  $("hint").textContent = live ? "Canlı görüntü kaydedilmez."
+    : video ? "Bu yalnızca önizleme. Çubuğu kaydırıp başka karelere de bak, sonra videoyu sansürle."
     : "Kutuya tıkla: sansürü kaldır veya geri koy. Kaçırılan yer varsa üstünde sürükleyip yeni kutu çiz.";
   $("hint").hidden = !image || !!$("status").textContent || view() !== "edit" || (video && video.stage !== "preview");
 }
@@ -45,6 +48,7 @@ async function open(request, { isVideo = false, keepVideo = false } = {}) {
     if (!confirm("Video işleniyor. İşlem iptal edilsin mi?")) return;
     cancelVideo();
   }
+  closeLive();
   const seq = ++loadSeq;
   if (!keepVideo) status("Açılıyor…");
   try {
@@ -114,7 +118,7 @@ function layout() {
 
 function setView() {
   const v = view(), cmp = v === "compare", playing = video?.stage === "done" && video.playable;
-  $("frame").className = v + (video ? " video" : "");
+  $("frame").className = v + (video || live ? " video" : "");
   $("boxes").hidden = v !== "edit" || playing;
   $("vAfter").hidden = !playing;
   $("vBefore").hidden = !playing || v === "edit";
@@ -149,6 +153,7 @@ function drawBoxes() {
 
 function drawKinds() {
   $("kinds").querySelectorAll(".kind").forEach((row) => {
+    if (live) { row.querySelector("b").textContent = live.counts?.[row.dataset.kind] ?? ""; return; }
     const k = row.dataset.kind, all = boxes.filter((b) => b.kind === k), on = all.filter((b) => b.on).length;
     row.hidden = k === "manual" && !all.length;
     if (!(k in cfg.unavailable)) row.querySelector("b").textContent = !image ? "" : on === all.length ? all.length : `${on}/${all.length}`;
@@ -163,7 +168,7 @@ const at = (e) => {
   return [c((e.clientX - r.left) / r.width), c((e.clientY - r.top) / r.height)];
 };
 $("frame").addEventListener("pointerdown", (e) => {
-  if (e.button || view() === "original" || (video && view() === "edit")) return;
+  if (e.button || view() === "original" || ((video || live) && view() === "edit")) return;
   swallowClick = false;
   drag = { from: at(e), x: e.clientX, y: e.clientY, moved: false };
   if (view() === "compare") { split = drag.from[0] * 100; setView(); }
@@ -269,9 +274,9 @@ const renderRequest = (format, signal) => api(`/api/images/${image.id}/render`, 
 });
 
 function scheduleRender() {
-  if (!image) return;
+  if (!image && !live) return;
   clearTimeout(renderTimer);
-  renderTimer = setTimeout(render, 60);
+  renderTimer = setTimeout(live ? sendLive : render, 60);
 }
 
 async function render() {
@@ -300,19 +305,124 @@ async function render() {
   }
 }
 
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 async function save() {
+  if (live) { saveBlob(live.last, `sansurlu_kamera_${new Date().toLocaleTimeString("tr").replaceAll(":", "-")}.jpg`); return; }
   if (video) { video.stage === "done" ? downloadVideo() : processVideo(); return; }
   $("save").disabled = true;
   try {
-    const url = URL.createObjectURL(await (await renderRequest("png")).blob());
-    const a = Object.assign(document.createElement("a"), { href: url, download: `sansurlu_${image.name.replace(/\.[^.]*$/, "")}.png` });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    saveBlob(await (await renderRequest("png")).blob(), `sansurlu_${image.name.replace(/\.[^.]*$/, "")}.png`);
   } catch (e) {
     status(e.message, true);
   } finally {
     $("save").disabled = searching;
   }
+}
+
+// ---------------------------------------------------------------- canlı kamera
+const activeKinds = () => Object.keys(KINDS).filter((k) => k !== "manual" && kindOn[k] && !(k in cfg.unavailable));
+const postLive = () => api("/api/live", {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ ...settings(), kinds: activeKinds(), detect_every: +$("every").value, source: +$("source").value, mirror: $("mirror").checked }),
+}).then((r) => r.json());
+
+async function startLive() {
+  loadSeq++;
+  renderCtl?.abort();
+  clearTimeout(renderTimer);
+  stopVideo();
+  const l = live = { id: null, n: 0, last: null };
+  image = video = null;
+  boxes = [];
+  searching = false;
+  $("every").value = 3;
+  $("save").disabled = true;
+  $("before").removeAttribute("src");
+  $("after").removeAttribute("src");
+  document.querySelector("[name=view][value=edit]").checked = true;
+  syncControls();
+  showStage();
+  status("Kamera açılıyor…");
+  try {
+    l.id = (await postLive()).id;
+    if (live !== l) { api(`/api/live/${l.id}`, { method: "DELETE" }).catch(() => {}); return; }
+    await liveLoop(l);
+  } catch (e) {
+    if (live === l && !l.switching) { closeLive(); status(e.message, true); }   // switching: kamera değişirken eski oturum kapanır
+  }
+}
+
+async function liveLoop(l) {
+  let shown = 0;
+  while (live === l) {
+    const raw = view() !== "edit";                       // sansürsüz görüntü yalnızca istenince gelir
+    const r = await api(`/api/live/${l.id}/frame?after=${l.n}&raw=${raw}`);
+    if (r.status === 204) continue;
+    const info = JSON.parse(r.headers.get("X-Result")), body = await r.blob();
+    if (live !== l) return;
+    l.n = info.n;
+    l.counts = info.counts;
+    l.last = body.slice(0, info.split, "image/jpeg");
+    await Promise.all([show($("after"), l.last), raw && show($("before"), body.slice(info.split, body.size, "image/jpeg"))]);
+    if (live !== l) return;
+    if (!image || image.width !== info.width || image.height !== info.height) {
+      image = { width: info.width, height: info.height, name: "kamera" };
+      $("empty").hidden = true;
+      $("frame").hidden = $("views").hidden = $("new").hidden = false;
+      $("save").disabled = false;
+      status("");
+      layout(); setView();
+    }
+    if (performance.now() - shown > 400) {
+      shown = performance.now();
+      const s = settings();
+      drawKinds();
+      showProtection(info.protection, s.method === "adaptive" ? s.base : s.method);
+      if (view() === "edit") $("hint").textContent = `Canlı görüntü kaydedilmez. Saniyede ${Math.round(info.fps)} kare.`;
+    }
+  }
+}
+
+function show(img, blob) {
+  return new Promise((done) => {
+    const url = URL.createObjectURL(blob);
+    img.onload = img.onerror = () => { URL.revokeObjectURL(url); done(); };
+    img.src = url;
+  });
+}
+
+async function sendLive() {
+  const l = live;
+  if (!l?.id) return;
+  l.switching = true;
+  try {
+    const { id } = await postLive();                     // kamera veya ayna değiştiyse sunucu yeniden açar
+    if (live !== l) return;
+    if (id !== l.id) {
+      live = { ...l, id, n: 0, switching: false };
+      await liveLoop(live);
+    } else l.switching = false;
+  } catch (e) {
+    if (live && !(live !== l && live.switching)) { closeLive(); status(e.message, true); }
+  }
+}
+
+function closeLive() {
+  if (!live) return;
+  if (live.id) api(`/api/live/${live.id}`, { method: "DELETE" }).catch(() => {});
+  live = image = null;
+  $("after").onload = $("after").onerror = $("before").onload = $("before").onerror = null;
+  $("frame").hidden = $("views").hidden = $("new").hidden = true;
+  $("empty").hidden = false;
+  $("save").disabled = true;
+  status("");
+  showStage(); drawKinds();
+  showProtection({ level: "none", measured: true }, "mosaic");
 }
 
 // ---------------------------------------------------------------- video
@@ -323,10 +433,12 @@ function showStage() {
   $("stage").classList.toggle("video", !!video);
   $("transport").hidden = !video || s === "working" || (s === "done" && !video.playable);
   $("play").hidden = s !== "done";
-  $("everyRow").hidden = !video;
+  $("everyRow").hidden = !video && !live;
+  $("closeCam").hidden = !live;
+  $("camRow").hidden = !live && !!image;               // açılamayan kameradan sonra başkası seçilebilsin
   $("progress").hidden = s !== "working";
   $("save").hidden = s === "working";
-  $("save").textContent = !video ? "Sansürlü fotoğrafı indir" : s === "done" ? "Sansürlü videoyu indir" : "Videoyu sansürle";
+  $("save").textContent = live ? "Bu kareyi indir" : !video ? "Sansürlü fotoğrafı indir" : s === "done" ? "Sansürlü videoyu indir" : "Videoyu sansürle";
   $("settings").inert = s === "working";
   $("kinds").querySelector("[data-kind=manual]").hidden = true;
   if (video) showTime();
@@ -350,7 +462,7 @@ function backToPreview() {                          // ayar değişti: eldeki so
 }
 
 async function processVideo() {
-  const v = video, kinds = Object.keys(KINDS).filter((k) => k !== "manual" && kindOn[k] && !(k in cfg.unavailable));
+  const v = video, kinds = activeKinds();
   if (!kinds.length) { status("Önce kapatılacak bir tür seç.", true); return; }
   v.stage = "working";
   v.started = Date.now();
@@ -461,7 +573,7 @@ async function init() {
   const update = () => { syncControls(); backToPreview(); scheduleRender(); };
   initVideo();
   $("method").addEventListener("change", () => { setMethod($("method").value); update(); });
-  for (const id of ["base", "strength", "blocks", "auto", "expand", "shape", "feather", "impl", "angle", "seed", "every"]) $(id).addEventListener("input", update);
+  for (const id of ["base", "strength", "blocks", "auto", "expand", "shape", "feather", "impl", "angle", "seed", "every", "source", "mirror"]) $(id).addEventListener("input", update);
   $("fix").addEventListener("click", () => {
     setMethod("mosaic");
     $("auto").checked = true;
@@ -469,6 +581,8 @@ async function init() {
     update();
   });
   $("pick").addEventListener("click", () => $("file").click());
+  $("camera").addEventListener("click", startLive);
+  $("closeCam").addEventListener("click", closeLive);
   $("new").addEventListener("click", () => $("file").click());
   $("file").addEventListener("change", () => { openFile($("file").files[0]); $("file").value = ""; });
   $("samples").addEventListener("change", () => { openSample($("samples").value); $("samples").value = ""; });

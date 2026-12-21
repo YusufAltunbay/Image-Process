@@ -1,6 +1,6 @@
 # Frontend planı
 
-Dal: `feature/frontend`. Durum: adım 1–5 tamam (fotoğraf ve video), sırada canlı kamera.
+Dal: `feature/frontend`. Durum: adım 1–6 tamam (fotoğraf, video, canlı kamera), sırada sonuçlar ekranı.
 
 ## 1. Amaç
 
@@ -59,7 +59,7 @@ kadar durur; sunumda yedek olur. Ersin de bu sırada onun üstünde çalışmaya
 **Video:** aynı ekranda açılır. Bir kare önizleme olarak gösterilir, ayar onda denenir; ardından işleme (ilerleme ve
 iptal), senkron önce/sonra oynatıcı ve indirme.
 
-**Canlı kamera:** sansürlü görüntü büyük, sansürsüz küçük; FPS ve kutu sayısı.
+**Canlı kamera:** aynı ekranda yalnızca sansürlü görüntü; özgünü "Karşılaştır" seçilince gelir. FPS ve kutu sayısı.
 
 **Sonuçlar:** yeniden tanıma eğrileri, gizlilik–kalite grafiği, tespit başarıları. Sunumda rapordan ayrı bir
 dosya açmaya gerek kalmaz.
@@ -72,7 +72,7 @@ dosya açmaya gerek kalmaz.
 | `POST /api/images/{id}/detect` | `[{id, kind, x, y, w, h}]`, `kind`: `face`, `plate`, `screen` |
 | `POST /api/images/{id}/render` | Kutular + yöntem + şiddet → sansürlü görüntü ve metrikler |
 | `POST /api/videos`, `GET /api/videos/{id}` | Videoyu arka planda işler; ilerleme ve sonuç |
-| `GET /api/live` | Kamera akışı |
+| `POST /api/live`, `GET /api/live/{id}/frame`, `DELETE /api/live/{id}` | Kamerayı açma/ayar değiştirme, sıradaki kare, kapatma |
 | `GET /api/config` | Yöntemler, aralıklar (`SPECS`), güvenli eşikler |
 
 Tespit fotoğraf başına bir kez çalışır (plaka ~0,3 sn); şiddet değişince yalnızca `render` çağrılır.

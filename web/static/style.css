@@ -45,6 +45,9 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1
 #empty { text-align: center; max-width: 400px; display: grid; gap: 14px; justify-items: center; color: var(--on-stage-muted); }
 #empty .lead { font: 600 34px/1.1 var(--display); color: var(--on-stage); }
 #empty .primary { background: var(--face); color: #211b00; }
+.starts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+#empty #camera { background: none; color: var(--on-stage); border: 1px solid #7d8784; }
+.cam { display: grid; gap: 12px; }
 .sample select { margin-left: 6px; max-width: 200px; color: var(--on-stage); background: #3a403f; border: 1px solid #5d6664; border-radius: 6px; padding: 6px; }
 
 #frame { position: relative; user-select: none; }

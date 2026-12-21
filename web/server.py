@@ -28,6 +28,7 @@ from detection.boxes import expand_box
 from detection.yolo import DEFAULT_MODEL as SCREEN_MODEL
 from ui.protection import assess
 from ui.support import BASES, SPECS, decode_image, encode_png, final_boxes, run
+from web import live
 from web.videos import VideoStore
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,6 +56,15 @@ def _detect_kind(kind: str, img) -> list:
     if kind not in _detectors:
         _detectors[kind] = get_detector(KINDS[kind])
     return _detectors[kind].detect(img)
+
+
+def _detect_live(kinds, img) -> list:
+    """Canlı kamera için: plakada tek geçişli hızlı model. Sonuç: [(tür, kutu)]."""
+    with _detect_lock:
+        if "plate" in kinds and "plate-fast" not in _detectors:
+            _detectors["plate-fast"] = get_detector("plate-fast")
+        return [(k, b) for k in kinds
+                for b in (_detectors["plate-fast"].detect(img) if k == "plate" else _detect_kind(k, img))]
 
 
 class KindsDetector:
@@ -308,6 +318,56 @@ def video_file(video_id: str, which: Literal["source", "result"], download: bool
         raise HTTPException(404, "Video henüz hazır değil.")
     return FileResponse(path, media_type="video/mp4",
                         filename=f"sansurlu_{Path(video.name).stem}.mp4" if download else None)
+
+
+# ---------------------------------------------------------------- canlı kamera
+class LiveIn(Settings):
+    kinds: list[Literal["face", "plate", "screen"]] = Field(max_length=3)
+    detect_every: int = Field(3, ge=1, le=30)
+    source: int = Field(0, ge=0, le=9)
+    mirror: bool = True
+
+
+_live: live.LiveSession | None = None
+_live_lock = threading.Lock()
+
+
+@app.post("/api/live")
+def start_live(r: LiveIn):
+    """Kamerayı açar; aynı kamera zaten açıksa yalnızca ayarları değiştirir."""
+    global _live
+    settings = {"kinds": [k for k in r.kinds if k != "screen" or SCREEN_MODEL.exists()], "method": r.method,
+                "strength": r.strength, "options": r.options(), "expand": r.expand, "detect_every": r.detect_every}
+    with _live_lock:
+        if _live and _live.running and (_live.source, _live.mirror) == (r.source, r.mirror):
+            _live.update(settings)
+        else:
+            if _live:
+                _live.stop()
+            _live = live.LiveSession(_detect_live, r.source, r.mirror, settings)
+        return {"id": _live.id}
+
+
+@app.get("/api/live/{session_id}/frame")
+def live_frame(session_id: str, after: int = 0, raw: bool = False):
+    session = _live
+    if session is None or session.id != session_id:
+        raise HTTPException(410, "Kamera başka bir sekmede açıldı ya da kapatıldı.")
+    frame = session.wait_frame(after)
+    if frame is None:
+        if not session.running:
+            raise HTTPException(410, session.error or "Kamera kapatıldı.")
+        return Response(status_code=204)  # kamera hâlâ açılıyor
+    body, headers = live.encode(frame, raw)
+    return Response(body, media_type="application/octet-stream", headers=headers)
+
+
+@app.delete("/api/live/{session_id}")
+def stop_live(session_id: str):
+    with _live_lock:
+        if _live and _live.id == session_id:
+            _live.stop()
+    return {}
 
 
 @app.get("/")

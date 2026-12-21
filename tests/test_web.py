@@ -237,3 +237,88 @@ def test_reencode_odd_size(tmp_path):
         w.write(np.full((75, 101, 3), 90, np.uint8))
     w.release()
     assert reencode_h264(tmp_path / "a.mp4", tmp_path / "b.mp4")
+
+
+# ---- canlı kamera (gerçek kamera yerine lena görüntüsü)
+@pytest.fixture
+def fake_camera(monkeypatch):
+    from ui import support
+    state = {"open": 0, "closed": 0}
+
+    def frames(source=0, mirror=False, **_):
+        if source == 9:
+            raise OSError("yok")
+        img = cv2.imread(str(ROOT / "data" / "lena.jpg"))
+        state["open"] += 1
+        try:
+            while True:
+                time.sleep(0.01)
+                yield img.copy()
+        finally:
+            state["closed"] += 1
+    monkeypatch.setattr(support, "camera_frames", frames)
+    yield state
+    if server._live:
+        server._live.stop()
+
+
+LIVE = {"method": "mosaic", "strength": 16, "blocks": 8, "kinds": ["face"], "detect_every": 2}
+
+
+def _live_frame(sid, after=0, raw=False):
+    for _ in range(10):
+        r = client.get(f"/api/live/{sid}/frame?after={after}&raw={str(raw).lower()}")
+        if r.status_code != 204:
+            return r
+    raise AssertionError("kare gelmedi")
+
+
+def _jpg(b):
+    return cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_COLOR)
+
+
+def test_live_frames_are_censored_and_raw_only_on_request(fake_camera):
+    sid = client.post("/api/live", json=LIVE).json()["id"]
+    r = _live_frame(sid)
+    info = json.loads(r.headers["X-Result"])
+    assert info["split"] == len(r.content)                    # istenmedikçe özgün kare gönderilmez
+    assert info["counts"] == {"face": 1} and info["protection"]["level"] == "ok"
+    r2 = _live_frame(sid, info["n"], raw=True)
+    i2 = json.loads(r2.headers["X-Result"])
+    out, orig = _jpg(r2.content[:i2["split"]]), _jpg(r2.content[i2["split"]:])
+    assert i2["n"] > info["n"] and out.shape == orig.shape == (512, 512, 3)
+    assert cv2.absdiff(out, orig)[270:350, 240:330].mean() > 10 and cv2.absdiff(out, orig)[:60, :60].mean() < 3
+
+
+def test_live_settings_change_without_reopening_camera(fake_camera):
+    sid = client.post("/api/live", json=LIVE).json()["id"]
+    n = json.loads(_live_frame(sid).headers["X-Result"])["n"]
+    assert client.post("/api/live", json={**LIVE, "blocks": None, "method": "gaussian", "strength": 31}).json()["id"] == sid
+    info = json.loads(_live_frame(sid, n + 3).headers["X-Result"])
+    assert info["protection"]["level"] == "never" and fake_camera["open"] == 1
+
+
+def test_live_stop_and_idle_release_camera(fake_camera, monkeypatch):
+    from web import live
+    sid = client.post("/api/live", json=LIVE).json()["id"]
+    _live_frame(sid)
+    client.delete(f"/api/live/{sid}")
+    assert fake_camera["closed"] == 1 and _live_frame(sid).status_code == 410
+    monkeypatch.setattr(live, "IDLE_SECONDS", 0.3)            # sekme kapandı: kimse kare istemiyor
+    sid2 = client.post("/api/live", json=LIVE).json()["id"]
+    end = time.time() + 5
+    while fake_camera["closed"] < 2 and time.time() < end:
+        time.sleep(0.05)
+    assert fake_camera["closed"] == 2 and _live_frame(sid2).status_code == 410
+
+
+def test_live_camera_missing_and_broken_model(fake_camera, monkeypatch):
+    r = _live_frame(client.post("/api/live", json={**LIVE, "source": 9}).json()["id"])
+    assert r.status_code == 410 and "açılamadı" in r.json()["detail"]
+
+    def broken(kinds, img):
+        raise RuntimeError("model bozuk")
+    monkeypatch.setattr(server, "_detect_live", broken)
+    r = _live_frame(client.post("/api/live", json=LIVE).json()["id"])
+    assert r.status_code == 410 and "model bozuk" in r.json()["detail"] and fake_camera["closed"] == 1
+    assert client.post("/api/live", json={**LIVE, "source": 99}).status_code == 422

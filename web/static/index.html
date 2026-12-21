@@ -15,6 +15,7 @@
     <label><input type="radio" name="view" value="compare"><span>Karşılaştır</span></label>
     <label><input type="radio" name="view" value="original"><span>Özgün</span></label>
   </div>
+  <button id="closeCam" class="quiet" hidden>Kamerayı kapat</button>
   <button id="new" class="quiet" hidden>Başka dosya</button>
 </header>
 
@@ -23,7 +24,10 @@
     <div id="empty">
       <p class="lead">Fotoğraf veya video bırak</p>
       <p>Yüzler, plakalar ve ekranlar bulunup kapatılır. Dosyan bu bilgisayardan çıkmaz.</p>
-      <button id="pick" class="primary">Dosya seç</button>
+      <div class="starts">
+        <button id="pick" class="primary">Dosya seç</button>
+        <button id="camera" class="primary">Kamerayı aç</button>
+      </div>
       <label class="sample">veya örnek aç
         <select id="samples"><option value="">Seç…</option></select>
       </label>
@@ -83,6 +87,12 @@
         <input id="every" type="range" min="1" max="15" step="1" value="5">
         <span class="ends"><span>yavaş, dikkatli</span><span>hızlı</span></span>
       </label>
+      <div id="camRow" class="cam">
+        <label class="field">Kamera
+          <select id="source"><option value="0">1. kamera</option><option value="1">2. kamera</option><option value="2">3. kamera</option></select>
+        </label>
+        <label class="check"><input id="mirror" type="checkbox" checked> Ayna görüntüsü</label>
+      </div>
       <label class="field"><span class="row"><span>Kutuyu büyüt</span><output id="expandOut"></output></span>
         <input id="expand" type="range" min="0" max="0.6" step="0.05" value="0.2">
       </label>
