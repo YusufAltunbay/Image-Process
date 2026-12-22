@@ -3,6 +3,9 @@
 Her karede tespit yapmak yavaştır. Bunun yerine her `detect_every` karede bir
 tespit yapılır, aradaki karelerde kutular takipçiyle (tracker) güncellenir.
 Takipçi yoksa ya da kaybederse son kutular korunur (mahremiyet için güvenli taraf).
+
+Video dosyasında (`lookahead`) kareler bir sonraki tespite kadar bekletilir: yeni bulunan yüz, aradaki karelerde
+geriye doğru da takip edilip kapatılır. Yoksa iki tespit arasında görüntüye giren yüz birkaç kare açıkta kalır.
 """
 import time
 from pathlib import Path
@@ -12,7 +15,7 @@ import cv2
 import numpy as np
 
 from .base import Box, Detector
-from .boxes import clip_box, prepare_boxes
+from .boxes import clip_box, iou, prepare_boxes
 from .tracking import make_tracker
 
 AnonymizeFn = Callable[[np.ndarray, list[Box]], np.ndarray]
@@ -58,9 +61,43 @@ class VideoAnonymizer:
         self.frame_idx += 1
         return self.anonymize_fn(frame, self.boxes)
 
-    def run(self, frames: Iterator[np.ndarray]) -> Iterator[np.ndarray]:
+    def run(self, frames: Iterator[np.ndarray], lookahead: bool = False) -> Iterator[np.ndarray]:
+        """lookahead: kareleri `detect_every` kare geciktirip geriye doğru da kapatır (canlı kaynakta kullanmayın)."""
+        if not lookahead:
+            for f in frames:
+                yield self.process(f)
+            return
+        waiting: list[tuple[np.ndarray, list[Box]]] = []
         for f in frames:
-            yield self.process(f)
+            if self.frame_idx % self.detect_every == 0:
+                self._detect(f)
+                self._fill_back(waiting, f)
+                for g, boxes in waiting:
+                    yield self.anonymize_fn(g, boxes)
+                waiting = []
+            elif self.trackers:
+                self._track(f)
+            self.frame_idx += 1
+            waiting.append((f, list(self.boxes)))
+        for g, boxes in waiting:
+            yield self.anonymize_fn(g, boxes)
+
+    def _fill_back(self, waiting, frame):
+        """Bekleyen karelerde henüz kapatılmamış yeni kutuları geriye doğru takip edip o karelere ekler."""
+        if not waiting:
+            return
+        h, w = frame.shape[:2]
+        for box in self.boxes:
+            if any(iou(box, b) > 0.5 for b in waiting[-1][1]):
+                continue
+            tracker = make_tracker(self.tracker_kind) if self.tracker_kind else None
+            if tracker:
+                tracker.init(frame, box)
+            for g, boxes in reversed(waiting):
+                if tracker:
+                    ok, b = tracker.update(g)
+                    box = (clip_box(tuple(int(v) for v in b), w, h) if ok else None) or box
+                boxes.append(box)
 
 
 def read_frames(source) -> Iterator[np.ndarray]:
@@ -119,8 +156,8 @@ def process_video(source, output: str | None, anonymizer: VideoAnonymizer, show:
 
     Kaynak (özellikle webcam/RTSP) yalnızca BİR kez açılır; FPS ve kareler aynı oturumdan okunur.
     Yalnızca dosyadan dosyaya çevirirken önce kare zamanları okunur (bkz. frame_repeats)."""
-    is_file = output and not isinstance(source, int) and Path(source).is_file()
-    timing = frame_repeats(_frame_times(source)) if is_file else None
+    is_file = not isinstance(source, int) and Path(source).is_file()
+    timing = frame_repeats(_frame_times(source)) if is_file and output else None
     cap = cv2.VideoCapture(source)
     if not cap.isOpened():
         cap.release()
@@ -136,7 +173,7 @@ def process_video(source, output: str | None, anonymizer: VideoAnonymizer, show:
                     break
                 yield frame
 
-        for out in anonymizer.run(frames()):
+        for out in anonymizer.run(frames(), lookahead=is_file):
             if output and writer is None:
                 h, w = out.shape[:2]
                 writer = cv2.VideoWriter(output, cv2.VideoWriter_fourcc(*"mp4v"), fps_in, (w, h))

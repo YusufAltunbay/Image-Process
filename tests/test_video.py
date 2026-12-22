@@ -86,3 +86,75 @@ def test_variable_rate_video_keeps_its_timing(tmp_path):
     assert abs(fps - 20) < 0.5 and abs(len(level) / fps - 5) < 0.25
     for second, frame in ((0.5, 10), (1.1, 20), (3.1, 30)):                      # aynı anda aynı kare görünür
         assert abs(level[round(second * fps)] - (10 + 6 * frame)) < 5
+
+
+# ---- iki tespit arasında giren yüz (lookahead)
+class PatternDetector(Detector):
+    """Desenli kareyi yalnızca tamamı görünüyorsa bulur."""
+
+    def detect(self, img):
+        ys, xs = np.nonzero(img[..., 2] > 100)
+        return [(int(xs.min()), int(ys.min()), 30, 30)] if len(xs) and xs.max() - xs.min() == 29 else []
+
+
+def _entering(n=12, first=3, speed=4):
+    """`first` karesinde beliren ve sağa kayan 30x30 desen."""
+    patch = np.random.default_rng(3).integers(101, 256, (30, 30, 3), dtype=np.uint8)
+    out = []
+    for i in range(n):
+        f = np.zeros((100, 160, 3), np.uint8)
+        if i >= first:
+            f[40:70, 20 + speed * i:50 + speed * i] = patch
+        out.append(f)
+    return out
+
+
+def _visible(lookahead, tracker=True, **kw):
+    va = VideoAnonymizer(PatternDetector(), lambda im, b: _blacken(im, b), detect_every=5, expand=0.0, use_tracker=tracker)
+    outs = list(va.run(iter(_entering(**kw)), lookahead=lookahead))
+    return [int((o > 100).any(axis=2).sum()) for o in outs]
+
+
+def _blacken(im, boxes):
+    out = im.copy()
+    for x, y, w, h in boxes:
+        out[y:y + h, x:x + w] = 0
+    return out
+
+
+def test_lookahead_covers_face_before_its_first_detection():
+    assert _visible(False)[3:5] == [900, 900]                # 5. karedeki tespite kadar açıkta
+    assert max(_visible(True)) == 0
+
+
+def test_lookahead_keeps_frames_order_and_count():
+    seen = []
+    va = VideoAnonymizer(CountingDetector(), lambda im, b: seen.append(int(im[0, 0, 0])) or im, detect_every=5)
+    for n in (0, 1, 5, 12):
+        seen.clear()
+        va.frame_idx = 0
+        assert len(list(va.run((np.full((90, 90, 3), i, np.uint8) for i in range(n)), lookahead=True))) == n
+        assert seen == list(range(n))
+
+
+def test_lookahead_without_tracker_still_covers():
+    assert max(_visible(True, tracker=False, speed=0)) == 0
+
+
+def test_only_files_wait_for_later_frames(tmp_path, monkeypatch):
+    import cv2
+
+    from detection import video
+    used = []
+    va = VideoAnonymizer(CountingDetector(), lambda im, b: im)
+    monkeypatch.setattr(va, "run", lambda frames, lookahead: used.append(lookahead) or iter(()))
+    f = tmp_path / "a.mp4"
+    w = cv2.VideoWriter(str(f), cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 64))
+    w.write(np.zeros((64, 64, 3), np.uint8))
+    w.release()
+    video.process_video(str(f), None, va)
+    real = cv2.VideoCapture
+    monkeypatch.setattr(video.cv2, "VideoCapture", lambda s: real(str(f)))
+    video.process_video(0, None, va)                         # kamera: gecikme olmasın
+    video.process_video("rtsp://kamera", None, va)
+    assert used == [True, False, False]
