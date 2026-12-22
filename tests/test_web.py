@@ -516,3 +516,21 @@ def test_default_shuffle_cannot_be_undone_with_seed_zero():
         back[shuffle_region(np.arange(w * h).reshape(h, w), 24, 0).ravel()] = out.reshape(-1, 3)
         return cv2.absdiff(back.reshape(out.shape), img[y:y + h, x:x + w]).mean()
     assert undo(seed=0) == 0 and undo() > 5
+
+
+# ---- başka siteden gelen istekler
+@pytest.mark.parametrize("headers, ok", [
+    ({}, True),                                               # curl, betik
+    ({"Origin": "http://localhost", "Sec-Fetch-Site": "same-origin"}, True),
+    ({"Origin": "https://baska-site.example", "Sec-Fetch-Site": "cross-site"}, False),
+    ({"Origin": "https://baska-site.example"}, False),        # Sec-Fetch-Site göndermeyen eski tarayıcı
+    ({"Origin": "http://localhost:3000", "Sec-Fetch-Site": "same-site"}, False),   # aynı bilgisayardaki başka uygulama
+    ({"Origin": "null"}, False),
+])
+def test_only_own_page_can_change_things(no_people, headers, ok):
+    data = (ROOT / "data" / "lena.jpg").read_bytes()
+    r = client.post("/api/people?name=a.jpg", content=data, headers={"Content-Type": "text/plain", **headers})
+    assert r.status_code == (200 if ok else 403)
+    assert len(client.get("/api/people").json()["people"]) == ok
+    assert client.delete("/api/people/yok", headers=headers).status_code == (200 if ok else 403)
+    assert client.get("/", headers=headers).status_code == 200

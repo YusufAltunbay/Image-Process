@@ -16,7 +16,7 @@ from typing import Literal
 
 import cv2
 from fastapi import FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -92,6 +92,22 @@ class KindsDetector:
     def detect(self, img):
         return [b for k in self.kinds
                 for b in (self.faces.detect(img) if k == "face" and self.faces else _detect_kind(k, img))]
+
+
+def _same_site(request: Request) -> bool:
+    """İstek bu arayüzden mi geliyor? Başka site sayfaları da localhost'a istek gönderebilir."""
+    site, origin = request.headers.get("sec-fetch-site"), request.headers.get("origin")
+    if site is not None and site not in ("same-origin", "none"):
+        return False
+    return origin is None or origin == f"{request.url.scheme}://{request.headers.get('host')}"
+
+
+@app.middleware("http")
+async def only_own_page(request: Request, call_next):
+    """Değişiklik yapan istekler (kişi ekleme, kamera açma...) yalnızca kendi sayfamızdan kabul edilir."""
+    if request.method not in ("GET", "HEAD") and not _same_site(request):
+        return JSONResponse({"detail": "Bu istek arayüzün kendisinden gelmiyor."}, 403)
+    return await call_next(request)
 
 
 @app.middleware("http")
