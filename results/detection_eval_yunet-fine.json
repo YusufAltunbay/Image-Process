@@ -1,0 +1,36 @@
+{
+  "detector": "yunet-fine",
+  "images": 3226,
+  "faces": 32982,
+  "tp": 25049,
+  "fp": 11407,
+  "fn": 7933,
+  "precision": 0.6871022602589423,
+  "recall": 0.7594748650779213,
+  "f1": 0.7214781531726144,
+  "fps": 9.82928624243915,
+  "recall_by_size": {
+    "kucuk (<32px)": {
+      "found": 13835,
+      "total": 20201,
+      "recall": 0.6848670857878323
+    },
+    "orta (32-96px)": {
+      "found": 8509,
+      "total": 9833,
+      "recall": 0.8653513678429777
+    },
+    "buyuk (>96px)": {
+      "found": 2705,
+      "total": 2948,
+      "recall": 0.9175712347354138
+    }
+  },
+  "settings": {
+    "score_threshold": null,
+    "iou": 0.5,
+    "min_size": 10,
+    "limit": 0,
+    "seed": 0
+  }
+}

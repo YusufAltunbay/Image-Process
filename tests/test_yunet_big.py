@@ -51,3 +51,38 @@ def test_merge_keeps_best_duplicate_and_drops_only_boxes_inside_huge_face():
     assert [r[0] for r in kept] == [100, 1000, 850]        # kenardan taşan kutu başka yüz olabilir: kalır
     mid = _row(0, 0, 400, 400, 0.9)
     assert len(_merge_rows([_row(100, 100, 90, 90, 0.8)], [mid])) == 2
+
+
+# ---- küçük yüzler (fine)
+def _crowd(face=16):
+    """Gri zeminde küçültülmüş gerçek yüzler; (görüntü, yüzlerin yaklaşık yerleri)."""
+    lena = cv2.imread(str(ROOT / "data" / "lena.jpg"))[150:400, 170:380]
+    small = cv2.resize(lena, (round(face * 1.4), round(face * 1.4 * 250 / 210)), interpolation=cv2.INTER_AREA)
+    img, spots = np.full((480, 640, 3), 128, np.uint8), []
+    for y in range(40, 440, 100):
+        for x in range(40, 600, 100):
+            img[y:y + small.shape[0], x:x + small.shape[1]] = small
+            spots.append((x, y, small.shape[1], small.shape[0]))
+    return img, spots
+
+
+def _hits(boxes, spots):
+    return sum(any(iou(b, s) > 0.2 for b in boxes) for s in spots)
+
+
+def test_fine_finds_more_small_faces_and_keeps_the_others():
+    from detection import get_detector
+    img, spots = _crowd()
+    plain, fine = get_detector("yunet").detect(img), get_detector("yunet-fine").detect(img)
+    assert _hits(fine, spots) > _hits(plain, spots)
+    assert set(plain) <= set(fine)                                           # ilk aramanın kutuları değişmez
+    assert not any(iou(a, b) >= 0.3 for i, a in enumerate(fine) for b in fine[:i] if a not in plain)
+
+
+def test_fine_does_not_enlarge_big_photos(monkeypatch):
+    det, sizes = YuNetFaceDetector(fine=True), []
+    monkeypatch.setattr(det, "_run", lambda img: sizes.append(max(img.shape[:2])) or [])
+    det.detect(np.zeros((400, 1000, 3), np.uint8))
+    det.detect(np.zeros((400, 2000, 3), np.uint8))
+    det.detect(np.zeros((400, 3000, 3), np.uint8))
+    assert sizes == [1000, 2000, 2000, 3200, 3000]

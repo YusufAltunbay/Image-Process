@@ -39,7 +39,7 @@ def detect_cached(key, det_name, ekey, _img, _exempt=None):
 
     Yüz bilgisi: [(kutu, benzerlik, 'açık'|'sansür')]; kişi hariç tutma kapalıysa boş.
     """
-    det = load_detector(det_name, ekey, _exempt)
+    det = load_detector(det_name.replace("yunet", "yunet-fine"), ekey, _exempt)  # fotoğrafta küçük yüzler de aranır
     ex = find_exempt(det)
     if ex:
         ex.reset()                    # bağımsız görüntü: önceki görüntünün karar belleği etkisiz

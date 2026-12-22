@@ -33,7 +33,7 @@ BUCKETS = [("kucuk (<32px)", 0, 32), ("orta (32-96px)", 32, 96), ("buyuk (>96px)
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--wider-root", default=str(ROOT / "data" / "wider"))
-    p.add_argument("--detector", default="yunet", choices=["yunet", "haar"])
+    p.add_argument("--detector", default="yunet", choices=["yunet", "yunet-fine", "haar"])
     p.add_argument("--limit", type=int, default=500, help="Rastgele seçilecek resim sayısı (0 = hepsi)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--iou", type=float, default=0.5)

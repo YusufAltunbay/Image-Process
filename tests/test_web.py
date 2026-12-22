@@ -570,3 +570,16 @@ def test_video_audio_only_when_asked(tmp_path, source_has_audio):
         expected = keep and source_has_audio
         assert s["state"] == "done" and s["audio"] == expected and _streams(out) == (expected, True)
         assert len(_frames(out)) == s["frames"]              # ses kareleri kesmez
+
+
+def test_photo_uses_fine_face_search_live_and_video_do_not(monkeypatch):
+    used = []
+    monkeypatch.setattr(server, "_run_detector", lambda name, img: used.append(name) or [])
+    client.post(f"/api/images/{_upload()['id']}/detect")
+    assert "yunet-fine" in used and "yunet" not in used
+    used.clear()
+    server._detect_live(["face", "plate", "screen"], None)
+    assert used == ["yunet", "plate-fast", "screen-fast"]
+    used.clear()
+    server.KindsDetector(["face", "plate", "screen"]).detect(None)
+    assert used == ["yunet", "plate", "screen"]

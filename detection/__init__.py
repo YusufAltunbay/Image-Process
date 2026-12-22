@@ -18,14 +18,14 @@ def get_detector(name: str = "yunet", **kwargs) -> Detector:
     if name == "plate-classic":  # klasik görüntü işleme (model gerektirmez)
         from .plate import PlateDetector
         return PlateDetector(**kwargs)
-    if name == "yunet":
+    if name in ("yunet", "yunet-fine"):  # -fine: küçük yüzler için büyütülmüş ek arama (fotoğraf)
         from .yunet import YuNetFaceDetector
-        return YuNetFaceDetector(**kwargs)
+        return YuNetFaceDetector(**({"fine": True, **kwargs} if name == "yunet-fine" else kwargs))
     if name == "haar":
         from .haar import HaarFaceDetector
         return HaarFaceDetector(**kwargs)
     if name in ("screen", "screen-fast"):  # COCO YOLOv8 (scripts/export_yolo.py); -fast: canlı kamera için küçük giriş
         from .yolo import YoloDetector
         return YoloDetector(**({"imgsz": 640, **kwargs} if name == "screen-fast" else kwargs))
-    raise ValueError(f"Bilinmeyen tespitçi: {name}. Seçenekler: yunet, haar, plate, plate-fast, plate-classic, "
+    raise ValueError(f"Bilinmeyen tespitçi: {name}. Seçenekler: yunet, yunet-fine, haar, plate, plate-fast, plate-classic, "
                      "screen, screen-fast, yunet+plate")

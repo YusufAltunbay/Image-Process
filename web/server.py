@@ -38,6 +38,7 @@ MAX_UPLOAD = 40 * 1024 * 1024
 MAX_VIDEO_UPLOAD = 1024 * 1024 * 1024
 MAX_IMAGES = 8
 KINDS = {"face": "yunet", "plate": "plate", "screen": "screen"}  # tür -> tespitçi
+PHOTO = {**KINDS, "face": "yunet-fine"}  # fotoğrafta zaman var: uzaktaki küçük yüzler de aranır
 LIVE = {"plate": "plate-fast", "screen": "screen-fast"}  # canlı kamerada bunların hızlısı
 VIDEO_SAMPLES = {p.name: p for p in sorted((ROOT / "data").glob("*.mp4"))}
 SAMPLES = {p.name: p for p in [*sorted((ROOT / "data").glob("*.jpg")), *sorted((ROOT / "data" / "plates").glob("*.jpg"))]}
@@ -51,7 +52,7 @@ _images_lock = threading.Lock()
 _detectors: dict = {}
 _detect_lock = threading.Lock()  # aynı fotoğraf iki kez aranmasın
 # Bir tespitçi aynı anda iki iş parçacığından çağrılamaz; farklı tespitçiler birbirini beklemez.
-_detector_locks = {name: threading.Lock() for name in (*KINDS.values(), *LIVE.values())}
+_detector_locks = {name: threading.Lock() for name in (*KINDS.values(), *LIVE.values(), "yunet-fine")}
 videos = VideoStore()
 people = People()
 
@@ -205,7 +206,7 @@ def detect(image_id: str):
                 if kind == "screen" and not screen_model():
                     continue
                 try:
-                    found = _detect_kind(kind, entry["img"])
+                    found = _run_detector(PHOTO[kind], entry["img"])
                 except Exception as e:  # bir model bozuksa diğerleri çalışmaya devam etsin
                     errors[kind] = str(e)
                     continue
