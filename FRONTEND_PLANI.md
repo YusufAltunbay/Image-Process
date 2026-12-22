@@ -49,8 +49,8 @@ kadar durur; sunumda yedek olur. Ersin de bu sırada onun üstünde çalışmaya
 └───────────────────────────────────────────────┴──────────────────────┘
 ```
 
-- **Koruma göstergesi:** değerleri `results/experiments_lfw/` ölçümlerinden gelir (mozaik ≥ 12 px, ortalama ≥ 31,
-  medyan ≥ 41, karıştırma ≥ 24; Gauss ve hareket bulanıklığı denenen hiçbir şiddette güvenli değil).
+- **Koruma göstergesi:** değerleri `results/experiments_lfw/` ölçümlerinden gelir (mozaik ≥ 12 px, ortalama ≥ 41,
+  medyan ≥ 51, karıştırma ≥ 24; Gauss ve hareket bulanıklığı denenen hiçbir şiddette güvenli değil).
   - Eşikler yaklaşık 146 px'lik yüz kutusunda ölçüldü. Gösterge bu yüzden kutu boyutuna oranlanır ve bunun
     bir tahmin olduğu yazılır.
   - Yalnızca yüz için gösterilir; plaka ve ekranda böyle bir ölçümümüz yok.

@@ -34,6 +34,12 @@ BOX = {"kind": "face", "x": 200, "y": 190, "w": 150, "h": 150}
 # ---- koruma tahmini
 def test_thresholds_come_from_experiment():
     assert THRESHOLDS["mosaic"] == 12 and THRESHOLDS["gaussian"] is None and THRESHOLDS["motion"] is None
+    assert THRESHOLDS["mean"] == 41 and THRESHOLDS["median"] == 51      # yöntemi bilen saldırgan eşiği yükseltir
+
+
+def test_strictest_threshold_wins():
+    from ui.protection import strictest
+    assert strictest({"a": 5, "b": 9, "c": None, "d": 3}, {"a": 8, "b": 2, "c": 4, "d": None}) == {"a": 8, "b": 9, "c": None, "d": None}
 
 
 def test_protection_scales_with_face_size():
@@ -482,7 +488,7 @@ def test_results_match_experiment_files():
     m = r["reid"]["methods"]
     assert set(m) == set(THRESHOLDS) and {k: v["safe"] for k, v in m.items()} == THRESHOLDS
     for v in m.values():                                      # "güvenli" = bu ayar ve sonrası %10'un altında
-        assert all((p["rank1"] <= 0.1 * r["reid"]["baseline"]) for p in v["points"] if v["safe"] and p["strength"] >= v["safe"])
+        assert all((max(p["rank1"], p["informed"]) <= 0.1 * r["reid"]["baseline"]) for p in v["points"] if v["safe"] and p["strength"] >= v["safe"])
     assert len({p["face"] for v in m.values() for p in v["points"]}) == sum(len(v["points"]) for v in m.values())
     assert any(abs(s["threshold"] - r["faces"]["used"]) < 1e-3 for s in r["faces"]["sweep"])
     assert [p["total"] for p in r["plates"]] == [7, 7, 7] and all(p["ms"] > 0 for p in r["plates"])

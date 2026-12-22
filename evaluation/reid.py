@@ -171,6 +171,7 @@ class ReidAttack:
         if not self.probes:
             raise ValueError("Her kimlik için ilk görüntü galeriye gider; sorgu için en az bir kimlikte ≥2 görüntü gerekir")
         self.ids = list(first)
+        self._gallery_samples = list(first.values())
         self._index = {ident: i for i, ident in enumerate(self.ids)}
         self.gallery = np.stack([_unit(self._embed(img, box, img)) for img, box in first.values()])
 
@@ -185,10 +186,30 @@ class ReidAttack:
     def chance(self):
         return 1.0 / len(self.ids)
 
-    def evaluate(self, method=None, strength=16, **kwargs):
-        """method=None -> anonimleştirmesiz taban çizgisi. Döner: rank1, rank5, n_probes, n_failed."""
+    def _informed_gallery(self, method, strength, kwargs):
+        """Galeri de aynı yöntem ve şiddetle anonimleştirilir. Gömmesi alınamayan yüz sıfır vektör kalır."""
+        out = []
+        for img, box in self._gallery_samples:
+            try:
+                out.append(_unit(self._embed(anonymize(img, [box], method, strength, **kwargs), box, img)))
+            except Exception:
+                out.append(np.zeros(self.gallery.shape[1]))
+        return np.stack(out)
+
+    def evaluate(self, method=None, strength=16, informed=False, **kwargs):
+        """method=None -> anonimleştirmesiz taban çizgisi. Döner: rank1, rank5, n_probes, n_failed.
+
+        informed=True: saldırgan yöntemi ve şiddeti bilir, kendi galerisini de öyle anonimleştirip karşılaştırır.
+        Karıştırma tohumunu bilemez: seed verilmemişse galeri ve her sorgu farklı tohum kullanır.
+        """
+        own_seeds = informed and method == "shuffle" and "seed" not in kwargs
+        gallery = self.gallery
+        if informed and method is not None:
+            gallery = self._informed_gallery(method, strength, {**kwargs, "seed": 10**9} if own_seeds else kwargs)
         hits1, hits5, failed = [], [], 0
-        for img, box, ident in self.probes:
+        for i, (img, box, ident) in enumerate(self.probes):
+            if own_seeds:
+                kwargs["seed"] = i
             probe = img if method is None else anonymize(img, [box], method, strength, **kwargs)
             try:
                 raw = np.asarray(self._embed(probe, box, img), dtype=np.float64)
@@ -199,7 +220,7 @@ class ReidAttack:
                 failed += 1
                 hits1.append(0.0); hits5.append(0.0)   # tanıyamadı = saldırı başarısız
                 continue
-            sims = self.gallery @ e
+            sims = gallery @ e
             t = self._index[ident]
             hits1.append(_topk_prob(sims, t, 1))
             hits5.append(_topk_prob(sims, t, 5))
@@ -207,7 +228,7 @@ class ReidAttack:
                 "n_probes": len(self.probes), "n_failed": failed}
 
 
-def reid_sweep(attack: ReidAttack, grid, expand=0.0, method_kwargs=None) -> pd.DataFrame:
+def reid_sweep(attack: ReidAttack, grid, expand=0.0, method_kwargs=None, informed=False) -> pd.DataFrame:
     """grid: {yöntem: [şiddetler]} (bkz. evaluation.sweep.DEFAULT_GRID).
 
     Sütunlar: method, strength, rank1, rank5, baseline_rank1, relative (= rank1/baseline), chance.
@@ -226,7 +247,7 @@ def reid_sweep(attack: ReidAttack, grid, expand=0.0, method_kwargs=None) -> pd.D
         for s in strengths:
             kw = dict(method_kwargs.get(method, {}))
             kw.setdefault("expand", expand)
-            r = attack.evaluate(method, s, **kw)
+            r = attack.evaluate(method, s, informed=informed, **kw)
             rows.append({"method": method, "strength": s, **r, "baseline_rank1": base["rank1"],
                          "relative": float("nan") if weak_base else r["rank1"] / base["rank1"],
                          "chance": attack.chance})

@@ -1,0 +1,7 @@
+method,safe_strength,relative_at_safe
+mosaic,8.0,0.08689839572192513
+gaussian,,
+mean,41.0,0.08088235294117647
+median,51.0,0.08288770053475936
+motion,,
+shuffle,16.0,0.09157754010695188

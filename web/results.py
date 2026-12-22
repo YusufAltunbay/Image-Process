@@ -50,12 +50,14 @@ def _reid() -> dict:
     img, box = _example()
     quality = {(r["method"], r["strength"]): r for r in _rows(RESULTS / "experiments_lfw" / "quality_summary.csv")}
     rows = _rows(RESULTS / "experiments_lfw" / "reid.csv")
+    informed = {(r["method"], r["strength"]): float(r["rank1"])
+                for r in _rows(RESULTS / "experiments_lfw" / "reid_informed.csv")}
     methods = {}
     for r in rows:
         m, s, q = r["method"], int(r["strength"]), quality[r["method"], r["strength"]]
         entry = methods.setdefault(m, {"label": SPECS[m].label, "unit": "blok" if m in BLOCK_METHODS else "çekirdek",
                                        "safe": THRESHOLDS[m], "points": []})
-        entry["points"].append({"strength": s, "rank1": float(r["rank1"]), "ssim": float(q["ssim_in"]),
+        entry["points"].append({"strength": s, "rank1": float(r["rank1"]), "informed": informed[m, r["strength"]], "ssim": float(q["ssim_in"]),
                                 "ms": float(q["ms"]), "face": _face(img, box, m, s)})
     return {"methods": methods, "original": _face(img, box), "probes": int(rows[0]["n_probes"]),
             "people": round(1 / float(rows[0]["chance"])), "baseline": float(rows[0]["baseline_rank1"]),

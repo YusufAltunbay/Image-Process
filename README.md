@@ -143,6 +143,7 @@ python scripts/run_experiments.py --data data/lfw --embedder sface --sface-model
 | `quality.csv`, `quality_summary.csv` | Görüntü başına / ortalama PSNR, SSIM (kutu içi), süre, `leak_px` (0 olmak zorunda; betik değilse durur) |
 | `reid.csv` | Yeniden tanıma: rank-1/5, taban çizgisi, `relative`, `n_failed` |
 | `safe_threshold.csv` | Yöntem başına güvenli eşik (`--max-relative`, varsayılan 0.1) |
+| `reid_informed.csv`, `safe_threshold_informed.csv` | `--informed`: yöntemi bilen saldırgan (galerisini de aynı yöntemle sansürler) |
 | `curves_rank1.png`, `curves_ssim.png` | Şiddete göre eğriler (yöntem başına panel; blok ve çekirdek boyutları aynı eksende karıştırılmaz) |
 | `tradeoff.png` | Gizlilik–kalite dengesi: x = kutu içi SSIM, y = rank-1 (sağ-alt en iyi) |
 | `grid.png` | Görsel örnek ızgarası (satır = yöntem, sütun = şiddet) |
@@ -164,7 +165,7 @@ ve canlı kamera aynı ekranda açılır.
 
 - Bulunan yüz, plaka ve ekranlar fotoğrafın üstünde türüne göre renkli kutuyla gösterilir. Kutuya tıklamak sansürü
   kaldırır veya geri koyar; sürüklemek elle yeni kutu çizer.
-- **Koruma göstergesi** (`ui/protection.py`): seçilen ayarı LFW deneyinin güvenli eşikleriyle karşılaştırır. Eşikler
+- **Koruma göstergesi** (`ui/protection.py`): seçilen ayarı LFW deneyinin güvenli eşikleriyle (iki saldırganın sıkı olanı) karşılaştırır. Eşikler
   146 px'lik yüz kutusunda ölçüldüğü için şiddet kutu boyutuna oranlanır; sonuç bir tahmindir ve yalnızca yüz içindir.
 - Fotoğraflar yalnızca bellekte tutulur (son 8 tanesi), diske yazılmaz; sunucu yalnızca `localhost`'u dinler.
 - **Canlı kamera:** görüntü sunucuda sansürlenip gelir, kaydedilmez. Özgün görüntü yalnızca "Karşılaştır" veya "Özgün"
@@ -177,7 +178,7 @@ ve canlı kamera aynı ekranda açılır.
   Canlıda yüz her karede aranır; yüzler yerinden oynamadıkça tanıma 5 karede bir yenilenir.
 - **Video:** önce bir kare önizleme olarak açılır, ayar onda denenir. İşleme arka planda sürer, iptal edilebilir. Videolar
   geçici klasörde durur, yeni video açılınca (son 2 tanesi kalır) ve sunucu Ctrl+C ile kapanınca silinir
-  (zorla kapatılırsa bir günden eski kalıntılar sonraki açılışta silinir). Çıktıda ses yoktur;
+  (zorla kapatılırsa bir günden eski kalıntılar sonraki açılışta silinir). Ses varsayılan olarak eklenmez, istenirse eklenir (ffmpeg gerekir);
   tarayıcıda oynatmak için `ffmpeg` gerekir.
 
 ## Arayüz (`app.py`, Streamlit)

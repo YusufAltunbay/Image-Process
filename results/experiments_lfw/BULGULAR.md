@@ -28,6 +28,26 @@ Genişletilmiş kutunun uzun kenarı medyan ≈ **146 px**. Şiddetler piksel ci
    güvenli eşiğin (12 px ≈ 12 blok) üstünde. 12 bloktan fazlası (daha ince mozaik) önerilmez.
 4. **Shuffle en kötü denge:** korumak için görüntüyü en çok bozan yöntem. Ayrıca seed bilinirse geri alınabilir.
 
+## Yöntemi bilen saldırgan
+
+Yukarıdaki saldırgan sansürlü yüzü sansürsüz galeriyle karşılaştırır. Daha güçlü saldırgan yöntemi ve şiddeti bilir,
+galerisini de aynı şekilde sansürler (`--informed`, `reid_informed.csv`). Karıştırmanın rastgele tohumunu bilemez.
+
+| Yöntem | Şiddet | rank-1, sansürsüz galeri | rank-1, yöntemi bilen | İki saldırıda güvenli eşik |
+|---|---|---|---|---|
+| mosaic | 12 | 0.012 | 0.030 | 12 px |
+| mean | 31 | 0.049 | 0.135 |  |
+| mean | 41 | 0.028 | 0.081 | 41 |
+| median | 41 | 0.027 | 0.117 |  |
+| median | 51 | 0.020 | 0.083 | 51 |
+| shuffle | 24 | 0.053 | 0.047 | 24 px |
+| gaussian | 51 | 0.283 | 0.259 | **yok** |
+| motion | 51 | 0.178 | 0.184 | **yok** |
+
+- Ortalama ve medyan filtresinin güvenli eşiği yükseliyor (31 → 41 ve 41 → 51). Mozaik ve karıştırmada eşik değişmiyor.
+- Bu eşiklerde kutu içi SSIM: mozaik 0.43, medyan 0.41, ortalama 0.39. En iyi denge artık tek başına mozaikte.
+- Uygulamadaki koruma tahmini iki saldırının sıkı olanını kullanır (`ui/protection.py`).
+
 ## Sınırlamalar
 - Hazır bir modelin tanıyamaması mutlak güvenlik değildir: bulanık yüzlerle eğitilmiş bir saldırgan daha başarılı olabilir.
 - Tek veri seti (LFW, ünlüler, çoğunlukla önden), tek saldırgan modeli.

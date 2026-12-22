@@ -1,6 +1,7 @@
 """Seçilen ayar yüzü yüz tanımaya karşı koruyor mu? LFW deneyinin güvenli eşiklerine dayanan TAHMİN.
 
-Eşikler (results/experiments_lfw/safe_threshold.csv) uzun kenarı medyan 146 px olan yüz kutularında, dikdörtgen
+Eşikler iki saldırganın kötüsüdür: galerisi sansürsüz olan (safe_threshold.csv) ve yöntemi bilip galerisini de aynı
+şekilde sansürleyen (safe_threshold_informed.csv). İkisi de results/experiments_lfw/ altındadır; uzun kenarı medyan 146 px olan yüz kutularında, dikdörtgen
 maskeyle ve yumuşatma olmadan ölçüldü. Aynı blok boyutu büyük yüzde daha az gizler; bu yüzden şiddet önce kutu
 boyutuna oranlanır. Plaka ve ekran için böyle bir ölçüm yok, burada değerlendirilmez.
 """
@@ -9,17 +10,23 @@ from pathlib import Path
 
 from anonymize.mosaic import adaptive_block_size
 
-THRESHOLDS_CSV = Path(__file__).resolve().parent.parent / "results" / "experiments_lfw" / "safe_threshold.csv"
+EXPERIMENT = Path(__file__).resolve().parent.parent / "results" / "experiments_lfw"
 REFERENCE_SIZE = 146  # px; bkz. results/experiments_lfw/BULGULAR.md
 
 
-def load_thresholds(path=THRESHOLDS_CSV) -> dict[str, float | None]:
+def load_thresholds(path) -> dict[str, float | None]:
     """Yöntem -> güvenli şiddet (px, REFERENCE_SIZE kutuda). None: denenen hiçbir şiddet güvenli değil."""
     with open(path, encoding="utf-8", newline="") as f:
         return {r["method"]: float(r["safe_strength"]) if r["safe_strength"] else None for r in csv.DictReader(f)}
 
 
-THRESHOLDS = load_thresholds()
+def strictest(*tables) -> dict[str, float | None]:
+    """Yöntem başına en yüksek eşik; tablolardan birinde güvenli şiddet yoksa None."""
+    return {m: None if any(t[m] is None for t in tables) else max(t[m] for t in tables) for m in tables[0]}
+
+
+THRESHOLDS = strictest(load_thresholds(EXPERIMENT / "safe_threshold.csv"),
+                       load_thresholds(EXPERIMENT / "safe_threshold_informed.csv"))
 
 
 def effective_strength(box, method, strength, base="gaussian", blocks=None) -> tuple[str, int]:
