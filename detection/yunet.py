@@ -4,7 +4,7 @@ Haar'a göre yan profil, küçük ve kısmen kapalı yüzlerde çok daha başar�
 Model: models/face_detection_yunet_2023mar.onnx (scripts/download_models.py).
 
 Varsayılan güven eşiği 0.45: WIDER Face val taramasında 0.6'ya göre recall
-0.666 → 0.719 (küçük yüzler 0.550 → 0.624), precision 0.860 → 0.732.
+0.666 → 0.720 (küçük yüzler 0.550 → 0.624), precision 0.860 → 0.733.
 Mahremiyet için kaçırılan yüz, yanlış alarmdan daha maliyetlidir.
 Bkz. results/detection_threshold_sweep.md
 

@@ -6,11 +6,11 @@ WIDER Face val, 3226 resim, 32982 yüz (IoU >= 0.5, <10px yüzler yok sayıldı)
 |---|---|
 | Precision | 0.860 |
 | Recall | 0.666 |
-| F1 | 0.750 |
-| FPS | 32.6 |
+| F1 | 0.751 |
+| FPS | 21.8 |
 
 | Yüz boyutu | Bulunan / Toplam | Recall |
 |---|---|---|
-| kucuk (<32px) | 11109 / 20201 | 0.550 |
+| kucuk (<32px) | 11113 / 20201 | 0.550 |
 | orta (32-96px) | 8190 / 9833 | 0.833 |
-| buyuk (>96px) | 2652 / 2948 | 0.900 |
+| buyuk (>96px) | 2666 / 2948 | 0.904 |
