@@ -144,8 +144,9 @@ def draw_exempt(img, items, color=(0, 140, 255), label="acik"):
 
 
 def anonymize_video(src, dst, detector, method, strength, detect_every=5, expand=0.2, tracker="template",
-                    on_frame=None, **opts):
+                    on_frame=None, slow_detector=None, **opts):
     """Videoyu işleyip dst'ye yazar. tracker: 'template' | 'mil' | 'yok'. İstatistik döner (frames, fps, ...).
+    slow_detector: daha seyrek çalışacak yavaş tespitçi (plaka, ekran).
     on_frame(): her karede çağrılır (ilerleme); istisna fırlatırsa işlem durur.
     Kutu genişletme VideoAnonymizer'da yapılır (anonymize'a expand verilmez)."""
     s, kw = call_args(method, strength, **opts)
@@ -156,7 +157,7 @@ def anonymize_video(src, dst, detector, method, strength, detect_every=5, expand
         return anonymize(frame, boxes, method, s, **kw)
     va = VideoAnonymizer(detector, process,
                          detect_every=detect_every, expand=expand, use_tracker=tracker != "yok",
-                         tracker="template" if tracker == "yok" else tracker)
+                         tracker="template" if tracker == "yok" else tracker, slow_detector=slow_detector)
     return process_video(str(src), str(dst), va)
 
 

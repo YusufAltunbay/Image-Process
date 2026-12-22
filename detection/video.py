@@ -6,6 +6,9 @@ Takipçi yoksa ya da kaybederse son kutular korunur (mahremiyet için güvenli t
 
 Video dosyasında (`lookahead`) kareler bir sonraki tespite kadar bekletilir: yeni bulunan yüz, aradaki karelerde
 geriye doğru da takip edilip kapatılır. Yoksa iki tespit arasında görüntüye giren yüz birkaç kare açıkta kalır.
+
+Plaka ve ekran modelleri yüz aramasından çok yavaştır; `slow_detector` olarak verilirlerse görüntü sakinken daha seyrek çalışırlar;
+görüntü değişince ya da takip zayıflayınca hemen yeniden aranır.
 """
 import time
 from pathlib import Path
@@ -18,12 +21,22 @@ from .base import Box, Detector
 from .boxes import clip_box, iou, prepare_boxes
 from .tracking import make_tracker
 
+SLOW_ROUNDS = 3        # yavaş tespitçi en çok bu kadar tespitte bir çalışır
+SLOW_MAX_FRAMES = 15   # ve bu kadar kareden seyrek çalışmaz (bekleyen kareler bellekte durur)
+SURE_TRACK = 0.7       # takip benzerliği bunun altına inerse (hızlı hareket, yakınlaşma) sırası beklenmeden aranır
+CALM_CHANGE = 10       # son aramadan beri ortalama piksel farkı (0-255) bunu geçerse görüntü sakin değildir
+
 AnonymizeFn = Callable[[np.ndarray, list[Box]], np.ndarray]
+
+
+def _thumb(frame) -> np.ndarray:
+    return cv2.resize(frame, (32, 18), interpolation=cv2.INTER_AREA).astype(np.float32)
 
 
 class VideoAnonymizer:
     def __init__(self, detector: Detector, anonymize_fn: AnonymizeFn, detect_every: int = 5,
-                 expand: float = 0.2, use_tracker: bool = True, tracker: str = "template"):
+                 expand: float = 0.2, use_tracker: bool = True, tracker: str = "template",
+                 slow_detector: Detector | None = None):
         """tracker: 'template' (hızlı, varsayılan), 'mil', 'csrt', 'kcf'. use_tracker=False takibi kapatır."""
         self.detector = detector
         self.anonymize_fn = anonymize_fn
@@ -33,18 +46,44 @@ class VideoAnonymizer:
         self.frame_idx = 0
         self.boxes: list[Box] = []
         self.trackers: list = []
+        self.slow_detector = slow_detector
+        self.slow_every = self.detect_every * max(1, min(SLOW_ROUNDS, SLOW_MAX_FRAMES // self.detect_every))
+        self._next_slow, self.slow_ran = 0, True
+        self.fast_count = 0  # boxes içinde ilk bu kadarı hızlı tespitçinin, kalanı yavaşın
+
+    def _slow_due(self, frame) -> bool:
+        """Yavaş tespitçinin sırası geldi mi? Gelmediyse kutularını bu kareye taşır; görüntü değiştiyse
+        ya da takip zayıfladıysa sırasını beklemez."""
+        if self.slow_detector is None or self.frame_idx >= self._next_slow or not self.tracker_kind:
+            return True
+        self._track(frame)
+        return np.abs(_thumb(frame) - self._last_slow).mean() > CALM_CHANGE or any(getattr(t, "score", 1.0) < SURE_TRACK for t in self.trackers[self.fast_count:])
 
     def _detect(self, frame):
         h, w = frame.shape[:2]
-        self.boxes = prepare_boxes(self.detector.detect(frame), w, h, self.expand)
+        kept, kept_trackers = [], []
+        self.slow_ran = self._slow_due(frame)
+        if self.slow_ran:
+            self._next_slow = self.frame_idx + self.slow_every
+            self._last_slow = _thumb(frame) if self.slow_detector else None
+        else:  # yavaş tespitçinin kutuları bu karede yalnızca takip edilir
+            kept, kept_trackers = self.boxes[self.fast_count:], self.trackers[self.fast_count:]
+        fast = prepare_boxes(self.detector.detect(frame), w, h, self.expand)
+        slow = prepare_boxes(self.slow_detector.detect(frame), w, h, self.expand) \
+            if self.slow_detector and self.slow_ran else []
+        self.fast_count = len(fast)
+        self.boxes = fast + slow + kept
         self.trackers = []
         if self.tracker_kind:
-            for b in self.boxes:
+            for b in fast + slow:
                 t = make_tracker(self.tracker_kind)
                 t.init(frame, b)
                 self.trackers.append(t)
+            self.trackers += kept_trackers
 
     def _track(self, frame):
+        if not self.trackers:
+            return
         h, w = frame.shape[:2]
         updated = []
         for t, old in zip(self.trackers, self.boxes):
@@ -62,7 +101,7 @@ class VideoAnonymizer:
         return self.anonymize_fn(frame, self.boxes)
 
     def run(self, frames: Iterator[np.ndarray], lookahead: bool = False) -> Iterator[np.ndarray]:
-        """lookahead: kareleri `detect_every` kare geciktirip geriye doğru da kapatır (canlı kaynakta kullanmayın)."""
+        """lookahead: kareleri bir sonraki tespite kadar bekletip geriye doğru da kapatır (canlı kaynakta kullanmayın)."""
         if not lookahead:
             for f in frames:
                 yield self.process(f)
@@ -71,10 +110,12 @@ class VideoAnonymizer:
         for f in frames:
             if self.frame_idx % self.detect_every == 0:
                 self._detect(f)
-                self._fill_back(waiting, f)
-                for g, boxes in waiting:
-                    yield self.anonymize_fn(g, boxes)
-                waiting = []
+                self._fill_back(waiting[-self.detect_every:], f, self.boxes[:self.fast_count])
+                if self.slow_ran:
+                    self._fill_back(waiting, f, self.boxes[self.fast_count:])
+                    for g, boxes in waiting:
+                        yield self.anonymize_fn(g, boxes)
+                    waiting = []
             elif self.trackers:
                 self._track(f)
             self.frame_idx += 1
@@ -82,12 +123,12 @@ class VideoAnonymizer:
         for g, boxes in waiting:
             yield self.anonymize_fn(g, boxes)
 
-    def _fill_back(self, waiting, frame):
+    def _fill_back(self, waiting, frame, new):
         """Bekleyen karelerde henüz kapatılmamış yeni kutuları geriye doğru takip edip o karelere ekler."""
         if not waiting:
             return
         h, w = frame.shape[:2]
-        for box in self.boxes:
+        for box in new:
             if any(iou(box, b) > 0.5 for b in waiting[-1][1]):
                 continue
             tracker = make_tracker(self.tracker_kind) if self.tracker_kind else None

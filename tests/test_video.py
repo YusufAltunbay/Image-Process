@@ -158,3 +158,80 @@ def test_only_files_wait_for_later_frames(tmp_path, monkeypatch):
     video.process_video(0, None, va)                         # kamera: gecikme olmasın
     video.process_video("rtsp://kamera", None, va)
     assert used == [True, False, False]
+
+
+# ---- yavaş tespitçi (plaka, ekran) daha seyrek çalışır
+class Recorder(Detector):
+    def __init__(self, box):
+        self.box, self.at = box, []
+
+    def detect(self, img):
+        self.at.append(int(img[0, 0, 0]))
+        return [self.box]
+
+
+def _numbered(n):
+    rng = np.random.default_rng(1)
+    base = rng.integers(0, 256, (100, 100, 3), dtype=np.uint8)
+    for i in range(n):
+        f = base.copy()
+        f[0, 0] = i
+        yield f
+
+
+def test_slow_detector_runs_less_often_and_its_boxes_stay():
+    for every, expected in ((1, 3), (5, 15), (7, 14), (10, 10), (30, 30)):
+        fast, slow, seen = Recorder((5, 5, 20, 20)), Recorder((60, 60, 20, 20)), []
+        va = VideoAnonymizer(fast, lambda im, b: seen.append(sorted(b)) or im, detect_every=every, expand=0.0, slow_detector=slow)
+        assert len(list(va.run(_numbered(31), lookahead=True))) == 31
+        assert fast.at == list(range(0, 31, every)) and slow.at == list(range(0, 31, expected))
+        near = lambda a, b: max(abs(p - q) for p, q in zip(a, b)) <= 2                 # takip yarı boyutta arar  # noqa: E731
+        assert all(len(b) == 2 and near(b[0], (5, 5, 20, 20)) and near(b[1], (60, 60, 20, 20)) for b in seen)
+
+
+def test_new_object_is_covered_back_to_its_first_frame_with_slow_detector():
+    for first in (1, 4, 6, 14):                                           # 15. karedeki aramaya kadar bekler
+        out = []
+        va = VideoAnonymizer(EmptyDetector(), _blacken, detect_every=5, expand=0.0, slow_detector=PatternDetector())
+        for o in va.run(iter(_entering(n=20, first=first, speed=2)), lookahead=True):
+            out.append(int((o > 100).any(axis=2).sum()))
+        assert len(out) == 20 and max(out) == 0
+
+
+class EmptyDetector(Detector):
+    def detect(self, img):
+        return []
+
+
+def test_slow_detector_error_stops_the_video():
+    import pytest
+
+    class Broken(Detector):
+        def detect(self, img):
+            raise RuntimeError("model bozuk")
+    va = VideoAnonymizer(EmptyDetector(), lambda im, b: im, slow_detector=Broken())
+    with pytest.raises(RuntimeError, match="bozuk"):
+        list(va.run(_numbered(3), lookahead=True))
+
+
+def test_slow_detector_does_not_wait_when_the_picture_changes():
+    rng = np.random.default_rng(2)
+    a, b = rng.integers(0, 120, (100, 100, 3), dtype=np.uint8), rng.integers(100, 256, (100, 100, 3), dtype=np.uint8)
+
+    def scene(cut):
+        for i in range(31):
+            f = (a if i < cut else b).copy()
+            f[0, 0] = i
+            yield f
+    slow = Recorder((60, 60, 20, 20))
+    va = VideoAnonymizer(EmptyDetector(), lambda im, x: im, detect_every=5, slow_detector=slow)
+    list(va.run(scene(18), lookahead=True))
+    assert slow.at == [0, 15, 20]                             # sahne 18'de değişti, sıradaki 30'u beklemedi
+    assert va.slow_every == 15
+
+
+def test_slow_detector_runs_every_time_without_tracker():
+    slow = Recorder((60, 60, 20, 20))
+    va = VideoAnonymizer(EmptyDetector(), lambda im, x: im, detect_every=5, use_tracker=False, slow_detector=slow)
+    list(va.run(_numbered(16), lookahead=True))
+    assert slow.at == [0, 5, 10, 15]

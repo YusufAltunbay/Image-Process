@@ -10,6 +10,7 @@ import shutil
 import threading
 import uuid
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 from typing import Literal
@@ -53,6 +54,7 @@ _detectors: dict = {}
 _detect_lock = threading.Lock()  # aynı fotoğraf iki kez aranmasın
 # Bir tespitçi aynı anda iki iş parçacığından çağrılamaz; farklı tespitçiler birbirini beklemez.
 _detector_locks = {name: threading.Lock() for name in (*KINDS.values(), *LIVE.values(), "yunet-fine")}
+_workers = ThreadPoolExecutor(6)  # yüz, plaka ve ekran aynı anda aranır
 videos = VideoStore()
 people = People()
 
@@ -92,8 +94,9 @@ class KindsDetector:
         self.faces = faces  # açık kalacak kişiler varsa onları atlayan yüz tespitçisi
 
     def detect(self, img):
-        return [b for k in self.kinds
-                for b in (self.faces.detect(img) if k == "face" and self.faces else _detect_kind(k, img))]
+        def one(kind):
+            return self.faces.detect(img) if kind == "face" and self.faces else _detect_kind(kind, img)
+        return [b for found in _workers.map(one, self.kinds) for b in found]
 
 
 def _same_site(request: Request) -> bool:
@@ -202,11 +205,11 @@ def detect(image_id: str):
     with _detect_lock:
         if entry["boxes"] is None:
             boxes, errors = [], {}
-            for kind in KINDS:
-                if kind == "screen" and not screen_model():
-                    continue
+            jobs = {kind: _workers.submit(_run_detector, PHOTO[kind], entry["img"])
+                    for kind in KINDS if kind != "screen" or screen_model()}
+            for kind, job in jobs.items():
                 try:
-                    found = _run_detector(PHOTO[kind], entry["img"])
+                    found = job.result()
                 except Exception as e:  # bir model bozuksa diğerleri çalışmaya devam etsin
                     errors[kind] = str(e)
                     continue
@@ -380,7 +383,9 @@ def process_video(video_id: str, r: VideoIn):
     video, opts = _video(video_id), r.options()
     if "screen" in r.kinds and not screen_model():
         raise HTTPException(422, "Ekran modeli yok: python scripts/export_yolo.py")
-    if not video.start(KindsDetector(r.kinds, people.build()), r.method, r.strength, detect_every=r.detect_every,
+    slow = [k for k in r.kinds if k != "face"]
+    if not video.start(KindsDetector([k for k in r.kinds if k == "face"], people.build()), r.method, r.strength,
+                       slow_detector=KindsDetector(slow) if slow else None, detect_every=r.detect_every,
                        expand=r.expand, keep_audio=r.keep_audio, **opts):
         raise HTTPException(409, "Bu video zaten işleniyor.")
     return video.status()

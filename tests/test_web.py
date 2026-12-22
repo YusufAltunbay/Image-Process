@@ -582,4 +582,17 @@ def test_photo_uses_fine_face_search_live_and_video_do_not(monkeypatch):
     assert used == ["yunet", "plate-fast", "screen-fast"]
     used.clear()
     server.KindsDetector(["face", "plate", "screen"]).detect(None)
-    assert used == ["yunet", "plate", "screen"]
+    assert sorted(used) == ["plate", "screen", "yunet"]        # aynı anda aranır, sıra değişebilir
+
+
+def test_photo_search_keeps_going_when_one_model_fails(monkeypatch):
+    def run(name, img):
+        if name == "plate":
+            raise RuntimeError("bozuk")
+        return [(1, 2, 3, 4)]
+    monkeypatch.setattr(server, "_run_detector", run)
+    monkeypatch.setattr(server, "screen_model", lambda: None)
+    r = client.post(f"/api/images/{_upload()['id']}/detect").json()
+    assert [b["kind"] for b in r["boxes"]] == ["face"] and list(r["errors"]) == ["plate"]
+    with pytest.raises(RuntimeError):                         # videoda ise iş durur: sansürsüz çıkmasın
+        server.KindsDetector(["face", "plate"]).detect(None)
