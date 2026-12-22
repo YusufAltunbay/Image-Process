@@ -24,8 +24,8 @@ def get_detector(name: str = "yunet", **kwargs) -> Detector:
     if name == "haar":
         from .haar import HaarFaceDetector
         return HaarFaceDetector(**kwargs)
-    if name == "screen":  # COCO YOLOv8n: laptop + tv (monitör); models/yolov8n.onnx (scripts/export_yolo.py)
+    if name in ("screen", "screen-fast"):  # COCO YOLOv8 (scripts/export_yolo.py); -fast: canlı kamera için küçük giriş
         from .yolo import YoloDetector
-        return YoloDetector(**kwargs)
+        return YoloDetector(**({"imgsz": 640, **kwargs} if name == "screen-fast" else kwargs))
     raise ValueError(f"Bilinmeyen tespitçi: {name}. Seçenekler: yunet, haar, plate, plate-fast, plate-classic, "
-                     "screen, yunet+plate")
+                     "screen, screen-fast, yunet+plate")

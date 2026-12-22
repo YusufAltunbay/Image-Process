@@ -1,9 +1,9 @@
 """Ekran tespitçisini COCO 2017 doğrulama setinde ölçer (önce scripts/download_coco_screens.py).
 
-Kullanım: python scripts/eval_screens.py [--thresholds 0.25]
+Kullanım: python scripts/eval_screens.py [--thresholds 0.25] [--imgsz 640 --tag canli]
 COCO'da cihazın tamamı etiketlidir, ekranı değil. Bu yüzden cihazın bulunup bulunmadığı ölçülür;
 sansürlenen bölgenin ekrana ne kadar oturduğu bu veriyle ölçülemez.
-Çıktı: results/screen_eval.json ve .md
+Çıktı: results/screen_eval[_<etiket>].json ve .md
 """
 import argparse
 import json
@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from detection.paths import read_image  # noqa: E402
 from detection.screen import is_screen_like  # noqa: E402
-from detection.yolo import SCREEN_CLASSES, YoloDetector  # noqa: E402
+from detection.yolo import SCREEN_CLASSES, YoloDetector, screen_model  # noqa: E402
 from evaluation.coco import load_screens  # noqa: E402
 from evaluation.detection_metrics import match_with_ignore  # noqa: E402
 
@@ -53,6 +53,9 @@ def main():
                    help="ilgisiz fotoğraflar (etiketsiz); yoksa atlanır")
     p.add_argument("--negatives", type=int, default=300)
     p.add_argument("--thresholds", type=float, nargs="+", default=[0.15, 0.25, 0.35, 0.5])
+    p.add_argument("--imgsz", type=int, default=960, help="960: fotoğraf ve video, 640: canlı kamera")
+    p.add_argument("--model", default=None, help="başka bir ONNX modeli")
+    p.add_argument("--tag", default="")
     a = p.parse_args()
     coco = Path(a.coco)
     if not (coco / "instances_val2017.json").exists():
@@ -64,7 +67,7 @@ def main():
     others = sorted(Path(a.wider).rglob("*.jpg"))
     others = [read_image(f) for f in random.Random(0).sample(others, min(a.negatives, len(others)))]
 
-    used, rows = YoloDetector(), []
+    used, rows = YoloDetector(model_path=a.model, imgsz=a.imgsz), []
     default = used.score_threshold
     for img, _ in samples[:3]:
         used.detect(img)
@@ -73,16 +76,16 @@ def main():
         used.detect(img)
     ms = (time.perf_counter() - t0) * 1000 / len(samples[:100])
     for t in a.thresholds:
-        det = YoloDetector(score_threshold=t, screen_only=False, session=used.session)
+        det = YoloDetector(score_threshold=t, screen_only=False, session=used.session, imgsz=a.imgsz)
         unrelated = sum(any(is_screen_like(b) for b in det.detect(img)) for img in others)
         rows.append({"threshold": t, **evaluate(samples, det.detect), "unrelated_with_box": unrelated})
         print(rows[-1])
-    res = {"images": len(items), "unrelated": len(others), "iou": 0.5, "used": default, "ms": ms, "rows": rows}
-    out = ROOT / "results" / "screen_eval.json"
+    res = {"images": len(items), "unrelated": len(others), "iou": 0.5, "model": Path(a.model or screen_model()).stem, "imgsz": used.imgsz, "used": default, "ms": ms, "rows": rows}
+    out = ROOT / "results" / f"screen_eval{'_' + a.tag if a.tag else ''}.json"
     out.write_text(json.dumps(res, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     md = ["# Ekran tespiti ölçümü (COCO 2017 doğrulama)", "",
-          f"{len(items)} fotoğraf, {rows[0]['total']} ekranlı cihaz. Bulundu: kutular en az 0.5 IoU örtüşüyor. "
+          f"Model {res['model']}, giriş {used.imgsz} px. {len(items)} fotoğraf, {rows[0]['total']} ekranlı cihaz. Bulundu: kutular en az 0.5 IoU örtüşüyor. "
           f"Ortalama {ms:.0f} ms/fotoğraf.", "",
           "| Eşik | Bulunan cihaz | Precision | Fazladan kutu | İlgisiz fotoğrafta kutu |", "|---|---|---|---|---|"]
     md += [f"| {r['threshold']}{' (kullanılan)' if r['threshold'] == default else ''} | {r['found']}/{r['total']} "

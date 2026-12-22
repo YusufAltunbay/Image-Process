@@ -25,7 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from anonymize.params import FILTERS
 from detection import get_detector
 from detection.boxes import expand_box
-from detection.yolo import DEFAULT_MODEL as SCREEN_MODEL
+from detection.yolo import screen_model
 from ui.protection import assess
 from ui.support import BASES, SPECS, decode_image, encode_png, final_boxes, run
 from web import live, results
@@ -38,6 +38,7 @@ MAX_UPLOAD = 40 * 1024 * 1024
 MAX_VIDEO_UPLOAD = 1024 * 1024 * 1024
 MAX_IMAGES = 8
 KINDS = {"face": "yunet", "plate": "plate", "screen": "screen"}  # tür -> tespitçi
+LIVE = {"plate": "plate-fast", "screen": "screen-fast"}  # canlı kamerada bunların hızlısı
 VIDEO_SAMPLES = {p.name: p for p in sorted((ROOT / "data").glob("*.mp4"))}
 SAMPLES = {p.name: p for p in [*sorted((ROOT / "data").glob("*.jpg")), *sorted((ROOT / "data" / "plates").glob("*.jpg"))]}
 
@@ -50,7 +51,7 @@ _images_lock = threading.Lock()
 _detectors: dict = {}
 _detect_lock = threading.Lock()  # aynı fotoğraf iki kez aranmasın
 # Bir tespitçi aynı anda iki iş parçacığından çağrılamaz; farklı tespitçiler birbirini beklemez.
-_detector_locks = {name: threading.Lock() for name in (*KINDS.values(), "plate-fast")}
+_detector_locks = {name: threading.Lock() for name in (*KINDS.values(), *LIVE.values())}
 videos = VideoStore()
 people = People()
 
@@ -67,7 +68,7 @@ def _detect_kind(kind: str, img) -> list:
 
 
 def _detect_live(kinds, img) -> list:
-    """Canlı kamera için: plakada tek geçişli hızlı model. Sonuç: [(tür, kutu)].
+    """Canlı kamera için: plaka ve ekranda hızlı model. Sonuç: [(tür, kutu)].
 
     Açık kalacak kişilerin yüzleri ayrı türle döner: (("open", kişi no), kutu).
     """
@@ -78,7 +79,7 @@ def _detect_live(kinds, img) -> list:
             censor, exempt = known
             out += [("face", b) for b in censor] + [(("open", who), b) for b, who in exempt]
         else:
-            out += [(k, b) for b in (_run_detector("plate-fast", img) if k == "plate" else _detect_kind(k, img))]
+            out += [(k, b) for b in _run_detector(LIVE.get(k, KINDS[k]), img)]
     return out
 
 
@@ -171,7 +172,7 @@ def config():
         "samples": list(SAMPLES),
         "video_samples": list(VIDEO_SAMPLES),
         "audio": shutil.which("ffmpeg") is not None,
-        "unavailable": {} if SCREEN_MODEL.exists() else
+        "unavailable": {} if screen_model() else
         {"screen": "Ekran modeli yok: python scripts/export_yolo.py"},
     }
 
@@ -201,7 +202,7 @@ def detect(image_id: str):
         if entry["boxes"] is None:
             boxes, errors = [], {}
             for kind in KINDS:
-                if kind == "screen" and not SCREEN_MODEL.exists():
+                if kind == "screen" and not screen_model():
                     continue
                 try:
                     found = _detect_kind(kind, entry["img"])
@@ -376,7 +377,7 @@ def video_frame(video_id: str, at: float = Query(0, ge=0, le=1)):
 @app.post("/api/videos/{video_id}/process")
 def process_video(video_id: str, r: VideoIn):
     video, opts = _video(video_id), r.options()
-    if "screen" in r.kinds and not SCREEN_MODEL.exists():
+    if "screen" in r.kinds and not screen_model():
         raise HTTPException(422, "Ekran modeli yok: python scripts/export_yolo.py")
     if not video.start(KindsDetector(r.kinds, people.build()), r.method, r.strength, detect_every=r.detect_every,
                        expand=r.expand, keep_audio=r.keep_audio, **opts):
@@ -421,7 +422,7 @@ _live_lock = threading.Lock()
 def start_live(r: LiveIn):
     """Kamerayı açar; aynı kamera zaten açıksa yalnızca ayarları değiştirir."""
     global _live
-    settings = {"kinds": [k for k in r.kinds if k != "screen" or SCREEN_MODEL.exists()], "method": r.method,
+    settings = {"kinds": [k for k in r.kinds if k != "screen" or screen_model()], "method": r.method,
                 "strength": r.strength, "options": r.options(), "expand": r.expand}
     with _live_lock:
         if _live and _live.running and (_live.source, _live.mirror) == (r.source, r.mirror):

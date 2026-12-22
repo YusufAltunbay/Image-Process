@@ -4,7 +4,8 @@ COCO sınıflarından `laptop`, `tv` (masaüstü monitörler bu sınıfa girer) 
 çoğu tablet) bulunur. Cihaz kutusunun içinde yalnızca ekran bölgesi döndürülür (`screen_only=True`,
 bkz. detection/screen.py); taban, klavye ve monitör ayağı sansürlenmez.
 Güven eşiği 0.25: karanlıkta duran telefon gibi sınırda skorlu ekranlar kaçmasın (kaçırmak daha pahalı). Model ONNX olarak `onnxruntime` ile çalışır; ultralytics gerekmez.
-Model dosyası: models/yolov8n.onnx  (scripts/export_yolo.py ile üretilir).
+Model dosyası: models/yolov8s.onnx  (scripts/export_yolo.py ile üretilir). Yoksa eski, küçük yolov8n.onnx kullanılır.
+Fotoğraf ve videoda 960, canlı kamerada 640 piksellik girişle çalışır (bkz. results/screen_eval.md).
 
 COCO sınıfı "laptop" kapalı dizüstüleri de bulur; ekranın açık olup olmadığını ayırt etmez.
 Mahremiyet için kapalıyı da sansürlemek, açığı kaçırmaktan daha ucuzdur.
@@ -19,21 +20,32 @@ from .ort import make_session
 from .paths import cv_safe_path
 from .screen import find_screen, is_screen_like
 
-DEFAULT_MODEL = Path(__file__).resolve().parent.parent / "models" / "yolov8n.onnx"
+MODELS = Path(__file__).resolve().parent.parent / "models"
+DEFAULT_MODEL, OLD_MODEL = MODELS / "yolov8s.onnx", MODELS / "yolov8n.onnx"
 
 # COCO-80 sınıf numaraları
 COCO_IDS = {"tv": 62, "laptop": 63, "cell phone": 67}
 SCREEN_CLASSES = ("laptop", "tv", "cell phone")
+KEYBOARD_ID = 66
+KEYBOARD_THRESHOLD = 0.1  # düşük: yalnızca dizüstünün ekranı nerede bitiyor diye bakılır
 
 
-def letterbox(img: np.ndarray, size: int = 640):
-    """En-boy oranını koruyarak size×size'a sığdırır. (görüntü, ölçek, (pad_x, pad_y)) döner."""
+def screen_model() -> Path | None:
+    """Kullanılacak ekran modeli; hiçbiri yoksa None."""
+    return next((m for m in (DEFAULT_MODEL, OLD_MODEL) if m.exists()), None)
+
+
+def letterbox(img: np.ndarray, size: int = 640, square: bool = True):
+    """En-boy oranını koruyarak size×size'a sığdırır. (görüntü, ölçek, (pad_x, pad_y)) döner.
+
+    square=False: boş kenar yalnızca 32'nin katına tamamlanır, model boşa çalışmaz."""
     h, w = img.shape[:2]
     scale = min(size / h, size / w)
     nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
     resized = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_LINEAR) if (nw, nh) != (w, h) else img
-    px, py = (size - nw) // 2, (size - nh) // 2
-    canvas = np.full((size, size, 3), 114, np.uint8)
+    cw, ch = (size, size) if square else (-(-nw // 32) * 32, -(-nh // 32) * 32)
+    px, py = (cw - nw) // 2, (ch - nh) // 2
+    canvas = np.full((ch, cw, 3), 114, np.uint8)
     canvas[py:py + nh, px:px + nw] = resized
     return canvas, scale, (px, py)
 
@@ -93,22 +105,25 @@ def _as_uint8(img: np.ndarray) -> np.ndarray:
 class YoloDetector(Detector):
     name = "screen"
 
-    def __init__(self, model_path: str | Path = DEFAULT_MODEL, classes=SCREEN_CLASSES,
-                 score_threshold: float = 0.25, nms_threshold: float = 0.45, imgsz: int = 640, session=None,
+    def __init__(self, model_path: str | Path | None = None, classes=SCREEN_CLASSES,
+                 score_threshold: float = 0.25, nms_threshold: float = 0.45, imgsz: int = 960, session=None,
                  screen_only: bool = True):
         unknown = [c for c in classes if c not in COCO_IDS]
         if unknown:
             raise ValueError(f"Desteklenmeyen sınıf: {unknown}. Seçenekler: {sorted(COCO_IDS)}")
         self.class_ids = tuple(COCO_IDS[c] for c in classes)
-        self.score_threshold, self.nms_threshold, self.imgsz = score_threshold, nms_threshold, imgsz
+        self.score_threshold, self.nms_threshold = score_threshold, nms_threshold
         self.screen_only = screen_only
         if session is None:
-            model_path = Path(model_path)
+            model_path = Path(model_path or screen_model() or DEFAULT_MODEL)
             if not model_path.exists():
                 raise FileNotFoundError(f"YOLO modeli bulunamadı: {model_path}. scripts/export_yolo.py çalıştırın.")
             session = make_session(model_path)
         self.session = session
         self._input = session.get_inputs()[0].name
+        side = session.get_inputs()[0].shape[-1]
+        self._fixed = isinstance(side, int)   # eski model yalnızca 640x640 kabul eder
+        self.imgsz = side if self._fixed else imgsz
 
     def detect(self, img: np.ndarray) -> list[Box]:
         if img.size == 0:
@@ -116,7 +131,7 @@ class YoloDetector(Detector):
         img = _as_uint8(img)
         if img.ndim == 2:
             img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-        canvas, scale, pad = letterbox(img[..., :3], self.imgsz)
+        canvas, scale, pad = letterbox(img[..., :3], self.imgsz, square=self._fixed)
         blob = canvas[..., ::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255.0
         out = self.session.run(None, {self._input: np.ascontiguousarray(blob)})[0]
         dets = decode(out, scale, pad, img.shape[:2], self.class_ids, self.score_threshold, self.nms_threshold,
@@ -125,4 +140,6 @@ class YoloDetector(Detector):
             return [b for b, _ in dets]
         names = {v: k for k, v in COCO_IDS.items()}
         # yassı/uzun kutular (monitör ayağı, kaide, klavye) ekran değildir; kalanlarda yalnızca ekran bölgesi alınır
-        return [find_screen(img, b, names[c]) for b, c in dets if is_screen_like(b)]
+        keyboards = decode(out, scale, pad, img.shape[:2], (KEYBOARD_ID,), KEYBOARD_THRESHOLD, self.nms_threshold) \
+            if any(names[c] == "laptop" for _, c in dets) else []
+        return [find_screen(img, b, names[c], keyboards) for b, c in dets if is_screen_like(b)]

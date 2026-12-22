@@ -5,4 +5,4 @@ __pycache__/
 data/wider/
 data/lfw/
 data/coco/
-models/yolov8n.onnx
+models/yolov8*.onnx

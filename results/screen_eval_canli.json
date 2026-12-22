@@ -1,0 +1,47 @@
+{
+  "images": 503,
+  "unrelated": 300,
+  "iou": 0.5,
+  "model": "yolov8s",
+  "imgsz": 640,
+  "used": 0.25,
+  "ms": 61.85819300124422,
+  "rows": [
+    {
+      "threshold": 0.25,
+      "found": 512,
+      "total": 781,
+      "recall": 0.6555697823303457,
+      "false": 129,
+      "precision": 0.7987519500780031,
+      "lost_to_shape_filter": 8,
+      "groups": {
+        "laptop": {
+          "found": 175,
+          "total": 231
+        },
+        "tv": {
+          "found": 210,
+          "total": 288
+        },
+        "cell phone": {
+          "found": 127,
+          "total": 262
+        },
+        "küçük (<32 px)": {
+          "found": 23,
+          "total": 119
+        },
+        "orta (32-96 px)": {
+          "found": 142,
+          "total": 243
+        },
+        "büyük (>96 px)": {
+          "found": 347,
+          "total": 419
+        }
+      },
+      "unrelated_with_box": 18
+    }
+  ]
+}

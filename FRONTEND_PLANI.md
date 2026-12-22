@@ -110,5 +110,5 @@ Vakit daralırsa 1–4 tek başına sunulabilir; video ve kamera için `app.py` 
 
 ## 8. Açık konular
 
-- Ekran sansürünün modeli `models/yolov8n.onnx` depoda yok; `scripts/export_yolo.py` ile üretiliyor. Dosya yoksa
+- Ekran sansürünün modeli `models/yolov8s.onnx` depoda yok; `scripts/export_yolo.py` ile üretiliyor. Dosya yoksa
   arayüzde "Ekran" seçeneği kapalı görünür ve nedeni yazar.

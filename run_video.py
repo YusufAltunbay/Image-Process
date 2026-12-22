@@ -28,7 +28,7 @@ def main():
     p.add_argument("--exempt-threshold", type=float, default=0.40,
                    help="Kişi eşleşme eşiği (kosinüs; yüksek = daha temkinli, daha az yüz açık kalır)")
     p.add_argument("--screens", action="store_true",
-                   help="Açık bilgisayar/monitör (laptop, tv) kutularını da sansürle (models/yolov8n.onnx gerekir)")
+                   help="Açık bilgisayar/monitör (laptop, tv) kutularını da sansürle (models/yolov8s.onnx gerekir)")
     p.add_argument("--score-threshold", type=float, default=0.45, help="YuNet güven eşiği")
     p.add_argument("--method", default="mosaic", choices=sorted(METHODS))
     p.add_argument("--strength", type=float, default=None,

@@ -2,72 +2,146 @@
   "images": 503,
   "unrelated": 300,
   "iou": 0.5,
+  "model": "yolov8s",
+  "imgsz": 960,
   "used": 0.25,
-  "ms": 45.02706199884415,
+  "ms": 116.77537200041115,
   "rows": [
     {
       "threshold": 0.15,
-      "found": 463,
+      "found": 561,
       "total": 781,
-      "recall": 0.5928297055057619,
-      "false": 179,
-      "precision": 0.721183800623053,
-      "lost_to_shape_filter": 5,
+      "recall": 0.7183098591549296,
+      "false": 242,
+      "precision": 0.6986301369863014,
+      "lost_to_shape_filter": 7,
       "groups": {
         "laptop": {
-          "found": 159,
+          "found": 182,
           "total": 231
         },
         "tv": {
-          "found": 195,
+          "found": 225,
           "total": 288
         },
         "cell phone": {
-          "found": 109,
+          "found": 154,
           "total": 262
         },
         "küçük (<32 px)": {
-          "found": 14,
+          "found": 44,
           "total": 119
         },
         "orta (32-96 px)": {
-          "found": 117,
+          "found": 164,
           "total": 243
         },
         "büyük (>96 px)": {
-          "found": 332,
+          "found": 353,
           "total": 419
         }
       },
-      "unrelated_with_box": 22
+      "unrelated_with_box": 35
     },
     {
       "threshold": 0.25,
-      "found": 432,
+      "found": 532,
       "total": 781,
-      "recall": 0.5531370038412292,
-      "false": 103,
-      "precision": 0.8074766355140187,
-      "lost_to_shape_filter": 2,
+      "recall": 0.6811779769526248,
+      "false": 156,
+      "precision": 0.7732558139534884,
+      "lost_to_shape_filter": 6,
       "groups": {
         "laptop": {
-          "found": 154,
+          "found": 176,
           "total": 231
         },
         "tv": {
-          "found": 181,
+          "found": 213,
           "total": 288
         },
         "cell phone": {
-          "found": 97,
+          "found": 143,
           "total": 262
         },
         "küçük (<32 px)": {
-          "found": 10,
+          "found": 37,
           "total": 119
         },
         "orta (32-96 px)": {
-          "found": 107,
+          "found": 150,
+          "total": 243
+        },
+        "büyük (>96 px)": {
+          "found": 345,
+          "total": 419
+        }
+      },
+      "unrelated_with_box": 24
+    },
+    {
+      "threshold": 0.35,
+      "found": 509,
+      "total": 781,
+      "recall": 0.6517285531370038,
+      "false": 109,
+      "precision": 0.8236245954692557,
+      "lost_to_shape_filter": 6,
+      "groups": {
+        "laptop": {
+          "found": 172,
+          "total": 231
+        },
+        "tv": {
+          "found": 207,
+          "total": 288
+        },
+        "cell phone": {
+          "found": 130,
+          "total": 262
+        },
+        "küçük (<32 px)": {
+          "found": 27,
+          "total": 119
+        },
+        "orta (32-96 px)": {
+          "found": 145,
+          "total": 243
+        },
+        "büyük (>96 px)": {
+          "found": 337,
+          "total": 419
+        }
+      },
+      "unrelated_with_box": 17
+    },
+    {
+      "threshold": 0.5,
+      "found": 462,
+      "total": 781,
+      "recall": 0.5915492957746479,
+      "false": 67,
+      "precision": 0.8733459357277883,
+      "lost_to_shape_filter": 5,
+      "groups": {
+        "laptop": {
+          "found": 165,
+          "total": 231
+        },
+        "tv": {
+          "found": 186,
+          "total": 288
+        },
+        "cell phone": {
+          "found": 111,
+          "total": 262
+        },
+        "küçük (<32 px)": {
+          "found": 19,
+          "total": 119
+        },
+        "orta (32-96 px)": {
+          "found": 128,
           "total": 243
         },
         "büyük (>96 px)": {
@@ -75,79 +149,7 @@
           "total": 419
         }
       },
-      "unrelated_with_box": 11
-    },
-    {
-      "threshold": 0.35,
-      "found": 415,
-      "total": 781,
-      "recall": 0.5313700384122919,
-      "false": 75,
-      "precision": 0.8469387755102041,
-      "lost_to_shape_filter": 2,
-      "groups": {
-        "laptop": {
-          "found": 151,
-          "total": 231
-        },
-        "tv": {
-          "found": 177,
-          "total": 288
-        },
-        "cell phone": {
-          "found": 87,
-          "total": 262
-        },
-        "küçük (<32 px)": {
-          "found": 7,
-          "total": 119
-        },
-        "orta (32-96 px)": {
-          "found": 100,
-          "total": 243
-        },
-        "büyük (>96 px)": {
-          "found": 308,
-          "total": 419
-        }
-      },
       "unrelated_with_box": 10
-    },
-    {
-      "threshold": 0.5,
-      "found": 366,
-      "total": 781,
-      "recall": 0.4686299615877081,
-      "false": 35,
-      "precision": 0.912718204488778,
-      "lost_to_shape_filter": 1,
-      "groups": {
-        "laptop": {
-          "found": 137,
-          "total": 231
-        },
-        "tv": {
-          "found": 161,
-          "total": 288
-        },
-        "cell phone": {
-          "found": 68,
-          "total": 262
-        },
-        "küçük (<32 px)": {
-          "found": 3,
-          "total": 119
-        },
-        "orta (32-96 px)": {
-          "found": 76,
-          "total": 243
-        },
-        "büyük (>96 px)": {
-          "found": 287,
-          "total": 419
-        }
-      },
-      "unrelated_with_box": 6
     }
   ]
 }
