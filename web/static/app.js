@@ -227,7 +227,7 @@ function settings() {
   return {
     method: m, strength: +$("strength").value, base: $("base").value, impl: $("impl").value,
     blocks: m === "mosaic" && $("auto").checked ? +$("blocks").value : null,
-    angle: +$("angle").value, seed: Math.max(0, Math.min(1e6, Math.round(+$("seed").value) || 0)),
+    angle: +$("angle").value, seed: $("seed").value === "" ? null : Math.max(0, Math.min(1e6, Math.round(+$("seed").value) || 0)),
     expand: +$("expand").value, shape: $("shape").value, feather: +$("feather").value,
   };
 }
@@ -265,15 +265,16 @@ function showProtection(p, method) {
     ok: ["Yüz tanımaya karşı yeterli", "Deneyimizde yüz tanıma modeli bu düzeyde kapatılan yüzlerin en fazla onda birini tanıyabildi. Bu bir tahmindir."],
     weak: [p.weak === p.faces ? "Bu ayar yetersiz" : `${p.faces} yüzün ${p.weak} tanesi için yetersiz`,
            "Yüz bozuk görünse de yüz tanıma modeli kişiyi hâlâ bulabilir. Şiddeti artır."],
+    reversible: ["Bu karıştırma geri alınabilir", "Sabit tohumu bilen biri yüzü aynen geri getirebilir. Gelişmiş ayarlarda tohumu boş bırak."],
     never: ["Bu yöntem yüzü korumuyor", `${name(method)}, deneyimizde denenen hiçbir şiddette güvenli çıkmadı.`],
   }[p.level];
   $("protection").dataset.level = p.level;
   $("verdict").textContent = text[0];
-  $("why").textContent = text[1] + (p.measured || p.level === "none" || p.level === "never" ? "" : " Elips ve kenar yumuşatma deneyde ölçülmedi.");
+  $("why").textContent = text[1] + (p.measured || ["none", "never", "reversible"].includes(p.level) ? "" : " Elips ve kenar yumuşatma deneyde ölçülmedi.");
   const open = live ? seen?.length ?? 0 : boxes.filter((b) => b.kind === "face" && !(b.on && kindOn.face)).length;
   if (video && p.level !== "none") $("why").textContent += " Yalnızca bu kareye bakıldı.";
   if (open) $("why").textContent += ` ${open} yüz açık bırakıldı.`;
-  $("fix").hidden = !["weak", "never"].includes(p.level);
+  $("fix").hidden = !["weak", "never", "reversible"].includes(p.level);
 }
 
 // ---------------------------------------------------------------- sansürleme

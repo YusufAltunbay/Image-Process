@@ -76,7 +76,8 @@ with st.sidebar:
     if target == "motion":
         opts["angle"] = st.slider("Açı (°)", 0, 180, 0, help="0 = yatay, 90 = dikey")
     if target == "shuffle":
-        opts["seed"] = st.number_input("Tohum (seed)", 0, 10**6, 0)
+        opts["seed"] = st.number_input("Tohum (boş = rastgele)", 0, 10**6, None,
+                                       help="Tohumu bilen biri karıştırmayı geri alabilir. Yalnızca sonucu tekrarlamak için gir.")
 
     st.subheader("Bölge")
     expand = st.slider("Kutu genişletme", 0.0, 0.6, 0.2, 0.05, help="Tespit kutusunu oransal büyütür. Yalnızca burada uygulanır.")

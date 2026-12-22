@@ -32,17 +32,20 @@ def effective_strength(box, method, strength, base="gaussian", blocks=None) -> t
     return method, int(strength)
 
 
-def assess(face_boxes, method, strength, base="gaussian", blocks=None, shape="rect", feather=0.0, **_) -> dict:
+def assess(face_boxes, method, strength, base="gaussian", blocks=None, shape="rect", feather=0.0, seed=None,
+           **_) -> dict:
     """face_boxes: sansürlenen, genişletilmiş yüz kutuları.
 
     level: 'none' (sansürlenen yüz yok), 'never' (yöntem hiçbir şiddette güvenli çıkmadı),
-           'weak' (en az bir yüzde şiddet yetersiz), 'ok'.
+           'reversible' (sabit tohumlu karıştırma geri alınabilir), 'weak' (en az bir yüzde şiddet yetersiz), 'ok'.
     measured: maske deneydekiyle aynıysa True (elips veya yumuşatma ölçülmedi)."""
     n = len(face_boxes)
     out = {"faces": n, "weak": 0, "measured": shape == "rect" and not feather}
     if not n:
         return {**out, "level": "none"}
     target = base if method == "adaptive" else method
+    if target == "shuffle" and seed is not None:
+        return {**out, "level": "reversible", "weak": n}
     safe = THRESHOLDS.get(target)
     if safe is None:
         return {**out, "level": "never", "weak": n}

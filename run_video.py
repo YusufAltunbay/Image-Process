@@ -45,7 +45,8 @@ def main():
                    help="--method adaptive iken altta yatan yöntem")
     p.add_argument("--impl", default="cv", choices=["cv", "manual"], help="filtre/hareket gerçeklemesi")
     p.add_argument("--angle", type=float, default=0.0, help="hareket bulanıklığı açısı (derece)")
-    p.add_argument("--seed", type=int, default=0, help="piksel karıştırma tohumu")
+    p.add_argument("--seed", type=int, default=None,
+                   help="piksel karıştırma tohumu. Verilmezse rastgele; tohumu bilen karıştırmayı geri alabilir")
     p.add_argument("--detect-every", type=int, default=5)
     p.add_argument("--tracker", default="template", choices=["template", "mil", "csrt", "kcf"])
     p.add_argument("--no-tracker", action="store_true")

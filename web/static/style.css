@@ -115,8 +115,8 @@ input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: var(-
 #protection .verdict { font: 600 18px/1.25 var(--display); }
 #protection[data-level=ok] { background: var(--ok-bg); border-color: transparent; }
 #protection[data-level=ok] .verdict { color: var(--accent); }
-#protection[data-level=weak], #protection[data-level=never] { background: var(--bad-bg); border-color: transparent; }
-#protection[data-level=weak] .verdict, #protection[data-level=never] .verdict { color: var(--bad); }
+#protection:is([data-level=weak], [data-level=never], [data-level=reversible]) { background: var(--bad-bg); border-color: transparent; }
+#protection:is([data-level=weak], [data-level=never], [data-level=reversible]) .verdict { color: var(--bad); }
 #why { font-size: 14px; }
 
 details { border-top: 1px solid var(--line); padding-top: 14px; }

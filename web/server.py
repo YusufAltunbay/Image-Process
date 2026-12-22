@@ -255,7 +255,7 @@ class Settings(BaseModel):
     base: str = "gaussian"
     impl: Literal["cv", "manual"] = "cv"
     angle: float = Field(0, ge=0, le=180)
-    seed: int = Field(0, ge=0, le=10**6)
+    seed: int | None = Field(None, ge=0, le=10**6)  # None: her seferinde rastgele
     expand: float = Field(0.2, ge=0, le=0.6)
     shape: Literal["rect", "ellipse"] = "rect"
     feather: float = Field(0, ge=0, le=0.5)

@@ -487,3 +487,32 @@ def test_results_match_experiment_files():
     assert any(abs(s["threshold"] - r["faces"]["used"]) < 1e-3 for s in r["faces"]["sweep"])
     assert [p["total"] for p in r["plates"]] == [7, 7, 7] and all(p["ms"] > 0 for p in r["plates"])
     assert any(p["threshold"] == r["people"]["used"] for p in r["people"]["rows"])
+
+
+# ---- karıştırma tohumu
+def test_shuffle_seed_is_random_unless_given():
+    from anonymize.params import call_args
+    seeds = {call_args("shuffle", 24)[1]["seed"] for _ in range(5)}
+    assert len(seeds) == 5 and min(seeds) > 10**6 and call_args("shuffle", 24, seed=0)[1]["seed"] == 0
+    im = _upload()
+    kw = dict(method="shuffle", strength=32, format="png")
+    a, b = _render(im["id"], [BOX], **kw), _render(im["id"], [BOX], **kw)
+    assert a.content != b.content
+    assert json.loads(a.headers["X-Result"])["protection"]["level"] == "ok"
+    c, d = _render(im["id"], [BOX], seed=0, **kw), _render(im["id"], [BOX], seed=0, **kw)
+    assert c.content == d.content                             # istenirse tekrarlanabilir, ama uyarı verir
+    assert json.loads(c.headers["X-Result"])["protection"]["level"] == "reversible"
+
+
+def test_default_shuffle_cannot_be_undone_with_seed_zero():
+    from anonymize.shuffle import shuffle_region
+    im, img = _upload(), cv2.imread(str(ROOT / "data" / "lena.jpg"))
+    x, y, w, h = 200, 190, 150, 150
+
+    def undo(**kw):
+        out = cv2.imdecode(np.frombuffer(_render(im["id"], [BOX], method="shuffle", strength=24, expand=0, format="png",
+                                                 **kw).content, np.uint8), cv2.IMREAD_COLOR)[y:y + h, x:x + w]
+        back = np.empty_like(out).reshape(-1, 3)
+        back[shuffle_region(np.arange(w * h).reshape(h, w), 24, 0).ravel()] = out.reshape(-1, 3)
+        return cv2.absdiff(back.reshape(out.shape), img[y:y + h, x:x + w]).mean()
+    assert undo(seed=0) == 0 and undo() > 5

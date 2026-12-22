@@ -47,7 +47,7 @@ Notlar:
 - `impl="cv"` median, uint8 dışı görüntüde k>5 ise otomatik `manual`'a düşer.
 - Elips köşeleri orijinal kalır. Kutular sırayla uygulanır ve **çakışan kutularda hiçbir kutu öncekinin anonimleştirdiği pikselleri orijinale döndürmez** (`adaptive` dahil). Yüzü tam kapatmak için `expand` ile kutuyu büyütün (örn. 0.2–0.3); mahremiyet ölçümlerinde bu ayarı sabit tutun.
 - `adaptive` örneği: `anonymize(img, boxes, "adaptive", 0.2, base="gaussian", shape="ellipse", feather=0.3, expand=0.2)`. Her kutu orijinal görüntüden ayrı hesaplanır; çakışmada sonraki kutu üste yazılır.
-- `shuffle` vektörel çalışır; aynı `seed` aynı sonucu verir ama sürümler arasında aynı permütasyon garanti edilmez. Bloktaki piksel değerlerini korur ve seed bilinirse geri alınabilir; mahremiyet iddiası için tek başına kullanmayın.
+- `shuffle` vektörel çalışır; aynı `seed` aynı sonucu verir ama sürümler arasında aynı permütasyon garanti edilmez. Arayüzler ve `run_video.py` tohumu varsayılan olarak rastgele seçer. Bloktaki piksel değerlerini korur ve seed bilinirse geri alınabilir; mahremiyet iddiası için tek başına kullanmayın.
 - `manual` hareket bulanıklığı yavaştır (1080p, 400×400 kutu, k=31: ~1.4 sn); gerçek zamanlı için `impl="cv"`.
 
 ## Değerlendirme modülü (`evaluation/`)
