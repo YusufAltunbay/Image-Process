@@ -534,3 +534,33 @@ def test_only_own_page_can_change_things(no_people, headers, ok):
     assert len(client.get("/api/people").json()["people"]) == ok
     assert client.delete("/api/people/yok", headers=headers).status_code == (200 if ok else 403)
     assert client.get("/", headers=headers).status_code == 200
+
+
+# ---- videoda ses
+def _streams(path):
+    import subprocess
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(path)], capture_output=True).stderr
+    return b"Audio:" in err, b"Video: h264" in err
+
+
+@pytest.mark.parametrize("source_has_audio", [True, False])
+def test_video_audio_only_when_asked(tmp_path, source_has_audio):
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg yok")
+    src = ROOT / "data" / "test_pan.mp4"
+    if source_has_audio:
+        src = tmp_path / "sesli.mp4"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(ROOT / "data" / "test_pan.mp4"), "-f", "lavfi", "-i", "sine=440",
+                        "-shortest", "-c:v", "copy", "-c:a", "aac", str(src)], check=True)
+    v = client.post("/api/videos?name=a.mp4", content=src.read_bytes()).json()
+    for keep in (False, True):
+        body = {"kinds": ["face"], "method": "mosaic", "strength": 16, "keep_audio": keep}
+        assert client.post(f"/api/videos/{v['id']}/process", json=body).status_code == 200
+        s = _wait(v["id"])
+        out = tmp_path / f"o{keep}.mp4"
+        out.write_bytes(client.get(f"/api/videos/{v['id']}/result").content)
+        expected = keep and source_has_audio
+        assert s["state"] == "done" and s["audio"] == expected and _streams(out) == (expected, True)
+        assert len(_frames(out)) == s["frames"]              # ses kareleri kesmez

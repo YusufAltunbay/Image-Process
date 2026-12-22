@@ -160,13 +160,15 @@ def anonymize_video(src, dst, detector, method, strength, detect_every=5, expand
     return process_video(str(src), str(dst), va)
 
 
-def reencode_h264(src, dst) -> bool:
+def reencode_h264(src, dst, audio_from=None) -> bool:
     """ffmpeg varsa videoyu tarayıcıların oynatabildiği H.264'e çevirir (OpenCV mp4v yazar, tarayıcı oynatmaz).
+    audio_from: verilirse o dosyanın sesi (varsa) eklenir; verilmezse çıktı sessizdir.
     Başarılıysa True; ffmpeg yoksa/başarısızsa False (dst yazılmaz)."""
     exe = shutil.which("ffmpeg")
     if not exe:
         return False
     cmd = [exe, "-y", "-loglevel", "error", "-i", str(src),
+           *(["-i", str(audio_from), "-map", "0:v:0", "-map", "1:a:0?", "-c:a", "aac"] if audio_from else ["-an"]),
            "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2",  # yuv420p tek sayılı boyutu kabul etmez
            "-c:v", "libx264", "-pix_fmt", "yuv420p",
            "-movflags", "+faststart", str(dst)]
@@ -175,6 +177,18 @@ def reencode_h264(src, dst) -> bool:
     except (subprocess.SubprocessError, OSError):
         return False
     return True
+
+
+def has_audio(path) -> bool:
+    """Dosyada ses izi var mı? ffmpeg yoksa False."""
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        return False
+    try:
+        r = subprocess.run([exe, "-hide_banner", "-i", str(path)], capture_output=True, timeout=60)
+    except (subprocess.SubprocessError, OSError):
+        return False
+    return b"Audio:" in r.stderr
 
 
 def parse_camera_source(text):

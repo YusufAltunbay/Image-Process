@@ -170,6 +170,7 @@ def config():
         "filters": FILTERS,
         "samples": list(SAMPLES),
         "video_samples": list(VIDEO_SAMPLES),
+        "audio": shutil.which("ffmpeg") is not None,
         "unavailable": {} if SCREEN_MODEL.exists() else
         {"screen": "Ekran modeli yok: python scripts/export_yolo.py"},
     }
@@ -295,6 +296,7 @@ class RenderIn(Settings):
 class VideoIn(Settings):
     kinds: list[Literal["face", "plate", "screen"]] = Field(min_length=1, max_length=3)
     detect_every: int = Field(5, ge=1, le=30)
+    keep_audio: bool = False  # ses de kişiyi tanıtabilir: yalnızca istenince eklenir
 
 
 @app.post("/api/images/{image_id}/render")
@@ -377,7 +379,7 @@ def process_video(video_id: str, r: VideoIn):
     if "screen" in r.kinds and not SCREEN_MODEL.exists():
         raise HTTPException(422, "Ekran modeli yok: python scripts/export_yolo.py")
     if not video.start(KindsDetector(r.kinds, people.build()), r.method, r.strength, detect_every=r.detect_every,
-                       expand=r.expand, **opts):
+                       expand=r.expand, keep_audio=r.keep_audio, **opts):
         raise HTTPException(409, "Bu video zaten işleniyor.")
     return video.status()
 

@@ -109,6 +109,7 @@ output { font-variant-numeric: tabular-nums; color: var(--muted); }
 select, input[type=number] { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: light-dark(#fff, #262c2b); }
 input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
 input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
+.check small { display: block; color: var(--muted); }
 .check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 
 #protection { padding: 14px; border-radius: 8px; border: 1px solid var(--line); display: grid; gap: 6px; justify-items: start; }

@@ -546,6 +546,7 @@ function showStage() {
   $("transport").hidden = !video || s === "working" || (s === "done" && !video.playable);
   $("play").hidden = s !== "done";
   $("everyRow").hidden = !video;
+  $("audioRow").hidden = !video || !cfg.audio;
   $("closeCam").hidden = !live;
   $("camRow").hidden = !live && !!image;               // açılamayan kameradan sonra başkası seçilebilsin
   $("progress").hidden = s !== "working";
@@ -585,7 +586,7 @@ async function processVideo() {
   try {
     await api(`/api/videos/${v.id}/process`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...settings(), kinds, detect_every: +$("every").value }),
+      body: JSON.stringify({ ...settings(), kinds, detect_every: +$("every").value, keep_audio: $("audio").checked }),
     });
     for (;;) {
       await new Promise((r) => setTimeout(r, 400));
@@ -614,6 +615,7 @@ async function processVideo() {
 function finishVideo(v, s) {
   v.stage = s.state === "done" ? "done" : "preview";
   v.playable = s.playable;
+  $("vAfter").muted = !s.audio;
   if (v.stage === "done" && s.playable) {
     for (const [id, which] of [["vAfter", "result"], ["vBefore", "source"]]) $(id).src = `/api/videos/${v.id}/${which}?t=${Date.now()}`;
     $("seek").value = 0;
@@ -622,7 +624,7 @@ function finishVideo(v, s) {
   if (s.state === "error") status(`Video sansürlenemedi: ${s.error}`, true);
   else if (s.state === "cancelled") status("İptal edildi.");
   else if (!s.playable) status("Video hazır ama burada oynatılamıyor (ffmpeg yok). İndirip aç.");
-  else status(`Hazır: ${s.frames} kare, ${Math.round(s.seconds)} saniyede. Ses eklenmedi.`);
+  else status(`Hazır: ${s.frames} kare, ${Math.round(s.seconds)} saniyede. ${s.audio ? "Ses eklendi." : $("audio").checked ? "Videoda ses yok." : "Ses eklenmedi."}`);
 }
 
 const cancelVideo = () => api(`/api/videos/${video.id}/cancel`, { method: "POST" }).catch(() => {});
@@ -685,7 +687,7 @@ async function init() {
   const update = () => { syncControls(); backToPreview(); scheduleRender(); };
   initVideo();
   $("method").addEventListener("change", () => { setMethod($("method").value); update(); });
-  for (const id of ["base", "strength", "blocks", "auto", "expand", "shape", "feather", "impl", "angle", "seed", "every", "source", "mirror"]) $(id).addEventListener("input", update);
+  for (const id of ["base", "strength", "blocks", "auto", "expand", "shape", "feather", "impl", "angle", "seed", "every", "audio", "source", "mirror"]) $(id).addEventListener("input", update);
   $("fix").addEventListener("click", () => {
     setMethod("mosaic");
     $("auto").checked = true;
