@@ -7,8 +7,8 @@ Güven eşiği 0.25: karanlıkta duran telefon gibi sınırda skorlu ekranlar ka
 Model dosyası: models/yolov8s.onnx  (scripts/export_yolo.py ile üretilir). Yoksa eski, küçük yolov8n.onnx kullanılır.
 Fotoğraf ve videoda 960, canlı kamerada 640 piksellik girişle çalışır (bkz. results/screen_eval.md).
 
-COCO sınıfı "laptop" kapalı dizüstüleri de bulur; ekranın açık olup olmadığını ayırt etmez.
-Mahremiyet için kapalıyı da sansürlemek, açığı kaçırmaktan daha ucuzdur.
+Model kapalı ekranı ve arkası dönük cihazı da bulur; bunlar `screen_only=True` iken ayıklanır
+(detection/screen_state.py). Eski modelde gereken iç çıktılar yoksa hepsi sansürlenir.
 """
 from pathlib import Path
 
@@ -19,6 +19,7 @@ from .base import Box, Detector
 from .ort import make_session
 from .paths import cv_safe_path
 from .screen import find_screen, is_screen_like
+from .screen_state import FEATURES, THRESHOLD as ON_THRESHOLD, WEIGHTS, on_probability
 
 MODELS = Path(__file__).resolve().parent.parent / "models"
 DEFAULT_MODEL, OLD_MODEL = MODELS / "yolov8s.onnx", MODELS / "yolov8n.onnx"
@@ -124,6 +125,27 @@ class YoloDetector(Detector):
         side = session.get_inputs()[0].shape[-1]
         self._fixed = isinstance(side, int)   # eski model yalnızca 640x640 kabul eder
         self.imgsz = side if self._fixed else imgsz
+        names = [o.name for o in session.get_outputs()]
+        self._outputs = [names[0]]
+        if all(n in names for n, _ in FEATURES) and WEIGHTS.exists():
+            self._outputs += [n for n, _ in FEATURES]
+
+    @property
+    def tells_on_from_off(self) -> bool:
+        return len(self._outputs) > 1
+
+    def forward(self, img: np.ndarray):
+        """(ham çıktı, iç özellikler, ölçek, boşluk). img: uint8 BGR."""
+        canvas, scale, pad = letterbox(img[..., :3], self.imgsz, square=self._fixed)
+        blob = canvas[..., ::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255.0
+        out, *features = self.session.run(self._outputs, {self._input: np.ascontiguousarray(blob)})
+        return out, [f[0] for f in features], scale, pad
+
+    def _is_on(self, features, box: Box, scale, pad) -> bool:
+        if not features:
+            return True
+        x, y, w, h = box
+        return on_probability(features, (x * scale + pad[0], y * scale + pad[1], w * scale, h * scale)) >= ON_THRESHOLD
 
     def detect(self, img: np.ndarray) -> list[Box]:
         if img.size == 0:
@@ -131,15 +153,14 @@ class YoloDetector(Detector):
         img = _as_uint8(img)
         if img.ndim == 2:
             img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-        canvas, scale, pad = letterbox(img[..., :3], self.imgsz, square=self._fixed)
-        blob = canvas[..., ::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255.0
-        out = self.session.run(None, {self._input: np.ascontiguousarray(blob)})[0]
+        out, features, scale, pad = self.forward(img)
         dets = decode(out, scale, pad, img.shape[:2], self.class_ids, self.score_threshold, self.nms_threshold,
                       return_classes=True)
         if not self.screen_only:
             return [b for b, _ in dets]
+        dets = [(b, c) for b, c in dets if is_screen_like(b) and self._is_on(features, b, scale, pad)]
         names = {v: k for k, v in COCO_IDS.items()}
         # yassı/uzun kutular (monitör ayağı, kaide, klavye) ekran değildir; kalanlarda yalnızca ekran bölgesi alınır
         keyboards = decode(out, scale, pad, img.shape[:2], (KEYBOARD_ID,), KEYBOARD_THRESHOLD, self.nms_threshold) \
             if any(names[c] == "laptop" for _, c in dets) else []
-        return [find_screen(img, b, names[c], keyboards) for b, c in dets if is_screen_like(b)]
+        return [find_screen(img, b, names[c], keyboards) for b, c in dets]

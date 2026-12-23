@@ -94,7 +94,7 @@ with st.sidebar:
                                  "Klasik yöntem model kullanmaz ama gerçek fotoğraflarda çok daha zayıftır.")
     screens = st.checkbox("Açık bilgisayar / ekranları da sansürle", value=False, disabled=screen_model() is None,
                           help="YOLO ile dizüstü (laptop) ve monitör/TV kutularını bulur. "
-                               "Kapalı dizüstüleri de yakalar; ekranın açık olup olmadığını ayırt etmez.")
+                               "Kapalı ekranlar ve arkası dönük cihazlar sansürlenmez; emin olunamayan sansürlenir.")
     if screen_model() is None:
         st.caption("Ekran tespiti için `models/yolov8s.onnx` gerekir: `python scripts/export_yolo.py`")
     det_id = det_name + ("+screen" if screens else "")

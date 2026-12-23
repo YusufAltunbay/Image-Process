@@ -19,15 +19,18 @@ def raw_output(dets, n=8400):
 
 
 class FakeSession:
-    def __init__(self, out):
-        self.out, self.last = out, None
+    def __init__(self, out, features=None):
+        self.out, self.last, self.features = out, None, features or {}
 
     def get_inputs(self):
         return [type("I", (), {"name": "images", "shape": [1, 3, 640, 640]})()]
 
-    def run(self, _names, feed):
+    def get_outputs(self):
+        return [type("O", (), {"name": n})() for n in ("output0", *self.features)]
+
+    def run(self, names, feed):
         self.last = feed["images"]
-        return [self.out]
+        return [self.out, *(self.features[n] for n in names[1:])]
 
 
 def test_letterbox_geometry():
@@ -282,3 +285,71 @@ def test_old_small_model_is_used_when_new_one_is_missing(monkeypatch, tmp_path):
     assert y.screen_model().name == "n.onnx"
     (tmp_path / "s.onnx").touch()
     assert y.screen_model().name == "s.onnx"
+
+
+# ------------------------------------------------------------ açık / kapalı ekran
+def _state_session(dets):
+    maps = {"feat16": np.zeros((1, 256, 40, 40), np.float32), "feat32": np.zeros((1, 512, 20, 20), np.float32)}
+    return FakeSession(raw_output(dets), maps)
+
+
+def test_off_and_turned_away_screens_are_skipped(monkeypatch):
+    import detection.yolo as y
+    seen = []
+    monkeypatch.setattr(y, "on_probability", lambda f, box: seen.append(tuple(round(v) for v in box)) or (0.1 if box[0] < 300 else 0.9))
+    sess = _state_session([(100, 200, 80, 60, "cell phone", 0.9), (500, 200, 80, 60, "cell phone", 0.9)])
+    img = np.full((320, 640, 3), 120, np.uint8)
+    det = YoloDetector(session=sess)
+    assert det.tells_on_from_off and det.detect(img) == [(460, 10, 80, 60)]
+    assert (60, 170, 80, 60) in seen                       # kutu model girişi koordinatlarında verilir (üst boşluk 160)
+    assert len(YoloDetector(session=sess, screen_only=False).detect(img)) == 2
+
+
+def test_everything_is_censored_when_model_cannot_tell(monkeypatch):
+    import detection.yolo as y
+    monkeypatch.setattr(y, "on_probability", lambda *a: 0.0)
+    det = YoloDetector(session=FakeSession(raw_output([(100, 200, 80, 60, "cell phone", 0.9)])))
+    assert not det.tells_on_from_off and len(det.detect(np.full((640, 640, 3), 120, np.uint8))) == 1
+
+
+def test_describe_reads_the_box_and_its_center():
+    from detection.screen_state import describe
+    a, b = np.zeros((2, 40, 40), np.float32), np.zeros((3, 20, 20), np.float32)
+    a[0, 10:20, 10:20] = 1                                 # kutu: 160..320 px
+    a[1, 19, 19] = 5                                       # yalnızca köşede: ortada görünmez
+    d = describe((a, b), (160, 160, 160, 160))
+    assert d.shape == (2 * 2 * (2 + 3),)
+    assert d[0] == 1 and d[3] == 5 and d[4] == 1 and d[7] == 0
+
+
+def test_small_devices_are_treated_as_on_and_edges_do_not_crash():
+    from detection.screen_state import on_probability
+    maps = (np.zeros((256, 40, 40), np.float32), np.zeros((512, 20, 20), np.float32))
+    assert on_probability(maps, (10, 10, 30, 20)) == 1.0
+    for box in ((-20, -20, 60, 60), (630, 630, 60, 60), (0, 0, 640, 640), (100, 100, 41, 1)):
+        assert 0 <= on_probability(maps, box) <= 1
+
+
+def test_real_model_tells_lit_screen_from_the_same_dark_screen():
+    det = YoloDetector() if screen_model() else None
+    if det is None or not det.tells_on_from_off:
+        pytest.skip("ekran modeli yok ya da eski")
+
+    def monitor(lit):
+        import cv2
+        img = np.full((480, 640, 3), (150, 165, 175), np.uint8)
+        cv2.rectangle(img, (0, 400), (640, 480), (70, 100, 130), -1)
+        cv2.rectangle(img, (290, 330), (350, 400), (40, 40, 40), -1)
+        cv2.rectangle(img, (230, 392), (410, 406), (40, 40, 40), -1)
+        cv2.rectangle(img, (140, 90), (500, 330), (25, 25, 25), -1)
+        cv2.rectangle(img, (152, 102), (488, 312), (250, 245, 240) if lit else (14, 14, 14), -1)
+        if lit:
+            cv2.rectangle(img, (152, 102), (488, 124), (200, 120, 40), -1)
+            for y in range(140, 300, 14):
+                cv2.line(img, (170, y), (300 + (y * 37) % 160, y), (60, 60, 60), 3)
+        return img
+
+    def is_on(img):                                        # çizimi model bulmayabilir: karar doğrudan sorulur
+        _, features, scale, pad = det.forward(img)
+        return det._is_on(features, (140, 90, 360, 316), scale, pad)
+    assert is_on(monitor(True)) and not is_on(monitor(False))
