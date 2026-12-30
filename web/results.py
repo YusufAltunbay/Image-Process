@@ -11,6 +11,7 @@ import cv2
 from anonymize import anonymize
 from detection.boxes import expand_box
 from detection.identity import DEFAULT_THRESHOLD
+from detection.paths import read_image
 from detection.yunet import YuNetFaceDetector
 from ui.protection import REFERENCE_SIZE, THRESHOLDS
 from ui.support import SPECS, call_args
@@ -29,7 +30,7 @@ def _rows(path) -> list[dict]:
 
 def _example():
     """Örnek yüz, deneydeki ölçekte: kutunun uzun kenarı REFERENCE_SIZE px olacak şekilde küçültülür."""
-    img = cv2.imread(str(ROOT / "data" / "lena.jpg"))
+    img = read_image(ROOT / "data" / "lena.jpg")
     h, w = img.shape[:2]
     box = expand_box(max(YuNetFaceDetector().detect(img), key=lambda b: b[2] * b[3]), 0.2, w, h)
     k = REFERENCE_SIZE / max(box[2:])

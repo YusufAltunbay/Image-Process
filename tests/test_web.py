@@ -596,3 +596,14 @@ def test_photo_search_keeps_going_when_one_model_fails(monkeypatch):
     assert [b["kind"] for b in r["boxes"]] == ["face"] and list(r["errors"]) == ["plate"]
     with pytest.raises(RuntimeError):                         # videoda ise iş durur: sansürsüz çıkmasın
         server.KindsDetector(["face", "plate"]).detect(None)
+
+
+def test_results_example_opens_from_folder_with_turkish_letters(tmp_path, monkeypatch):
+    import shutil
+    from web import results
+    d = tmp_path / "Ödevler ğış" / "data"
+    d.mkdir(parents=True)
+    shutil.copy(ROOT / "data" / "lena.jpg", d)
+    monkeypatch.setattr(results, "ROOT", d.parent)
+    img, box = results._example()
+    assert img.shape[2] == 3 and max(box[2:]) == results.REFERENCE_SIZE
