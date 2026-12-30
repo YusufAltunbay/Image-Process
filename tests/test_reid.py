@@ -141,3 +141,24 @@ def test_full_image_embedder_gets_original_as_reference():
     calls.clear()
     a.evaluate("mosaic", 8)
     assert calls and not any(calls)  # sorgu: anonim görüntü != orijinal referans
+
+
+def test_informed_attacker_anonymizes_gallery_too():
+    from scripts.run_experiments import demo_samples
+    attack = ReidAttack(demo_samples(n_ids=12), pixel_embedder())
+    plain, informed = attack.evaluate("mosaic", 24), attack.evaluate("mosaic", 24, informed=True)
+    assert informed["rank1"] >= plain["rank1"] and informed["n_failed"] == 0
+    assert attack.evaluate(informed=True) == attack.evaluate()              # sansür yoksa fark yok
+    gallery = attack.gallery.copy()
+    attack.evaluate("gaussian", 31, informed=True)
+    assert (attack.gallery == gallery).all()                                # sonraki ölçümü bozmaz
+
+
+def test_informed_attacker_does_not_know_shuffle_seed(monkeypatch):
+    import evaluation.reid as reid
+    from scripts.run_experiments import demo_samples
+    seeds, real = [], reid.anonymize
+    monkeypatch.setattr(reid, "anonymize", lambda *a, **k: seeds.append(k.get("seed")) or real(*a, **k))
+    attack = ReidAttack(demo_samples(n_ids=4), pixel_embedder())
+    attack.evaluate("shuffle", 8, informed=True)
+    assert len(set(seeds[:4])) == 1 and len(set(seeds)) == 1 + len(attack.probes)

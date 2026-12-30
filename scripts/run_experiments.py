@@ -5,6 +5,7 @@
   python scripts/run_experiments.py --data data/lfw --embedder sface --sface-model models/face_recognition_sface_2021dec.onnx
   python scripts/run_experiments.py --data data/lfw --embedder deepface --expand 0.2 --shape ellipse --feather 0.15
   python scripts/run_experiments.py --data data/lfw/lfw --embedder sface-aligned --box yunet --min-images 2 --max-identities 200 --seed 0
+  python scripts/run_experiments.py ... --informed --out results/experiments_lfw   # yöntemi bilen saldırgan (yalnızca yeniden tanıma)
 Çıktılar --out klasörüne (varsayılan results/experiments) yazılır.
 """
 import argparse
@@ -85,6 +86,9 @@ def main():
     p.add_argument("--feather", type=float, default=0.0)
     p.add_argument("--max-relative", type=float, default=0.1, help="güvenli eşik: tanıma oranı, taban çizgisinin en fazla bu kadarı")
     p.add_argument("--quick", action="store_true", help="küçük şiddet ızgarası")
+    p.add_argument("--methods", nargs="+", choices=list(DEFAULT_GRID), help="yalnızca bu yöntemler")
+    p.add_argument("--informed", action="store_true",
+                   help="saldırgan galerisini de aynı yöntemle anonimleştirir; reid_informed.csv ve safe_threshold_informed.csv yazar")
     p.add_argument("--max-quality-images", type=int, default=40)
     p.add_argument("--out", default=str(ROOT / "results" / "experiments"))
     a = p.parse_args()
@@ -108,8 +112,18 @@ def main():
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     grid = QUICK_GRID if a.quick else DEFAULT_GRID
+    grid = {m: s for m, s in grid.items() if not a.methods or m in a.methods}
     kw = {m: {"shape": a.shape, "feather": a.feather} for m in grid}
     print(f"{len(samples)} görüntü, {len({s[2] for s in samples})} kimlik, embedder={a.embedder}")
+
+    if a.informed:
+        r = reid_sweep(ReidAttack(samples, make_embedder(a.embedder, a.sface_model, a.yunet_model)), grid,
+                       expand=a.expand, method_kwargs=kw, informed=True)
+        r.to_csv(out / "reid_informed.csv", index=False)
+        th = safe_threshold(r, a.max_relative)
+        th.to_csv(out / "safe_threshold_informed.csv", index=False)
+        print(th.to_string(index=False))
+        return
 
     # 1) Kalite
     rng = np.random.default_rng(0)

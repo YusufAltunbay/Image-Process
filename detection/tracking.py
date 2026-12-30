@@ -17,6 +17,7 @@ class TemplateTracker:
         self.min_score = min_score
         self.box = None
         self.template = None
+        self.score = 1.0  # son karedeki benzerlik (0-1)
 
     def _gray_small(self, img):
         g = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -31,6 +32,7 @@ class TemplateTracker:
         self.template = g[y:y + h, x:x + w].copy()
 
     def update(self, frame: np.ndarray):
+        self.score = 0.0
         if self.template is None or self.template.size == 0:
             return False, self.box
         g = self._gray_small(frame)
@@ -45,6 +47,7 @@ class TemplateTracker:
             return False, self.box
         res = cv2.matchTemplate(window, self.template, cv2.TM_CCOEFF_NORMED)
         _, score, _, loc = cv2.minMaxLoc(res)
+        self.score = float(score)
         if score < self.min_score:
             return False, self.box
         nx, ny = (x1 + loc[0]) / self.scale, (y1 + loc[1]) / self.scale

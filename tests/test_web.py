@@ -34,6 +34,12 @@ BOX = {"kind": "face", "x": 200, "y": 190, "w": 150, "h": 150}
 # ---- koruma tahmini
 def test_thresholds_come_from_experiment():
     assert THRESHOLDS["mosaic"] == 12 and THRESHOLDS["gaussian"] is None and THRESHOLDS["motion"] is None
+    assert THRESHOLDS["mean"] == 41 and THRESHOLDS["median"] == 51      # yöntemi bilen saldırgan eşiği yükseltir
+
+
+def test_strictest_threshold_wins():
+    from ui.protection import strictest
+    assert strictest({"a": 5, "b": 9, "c": None, "d": 3}, {"a": 8, "b": 2, "c": 4, "d": None}) == {"a": 8, "b": 9, "c": None, "d": None}
 
 
 def test_protection_scales_with_face_size():
@@ -482,8 +488,111 @@ def test_results_match_experiment_files():
     m = r["reid"]["methods"]
     assert set(m) == set(THRESHOLDS) and {k: v["safe"] for k, v in m.items()} == THRESHOLDS
     for v in m.values():                                      # "güvenli" = bu ayar ve sonrası %10'un altında
-        assert all((p["rank1"] <= 0.1 * r["reid"]["baseline"]) for p in v["points"] if v["safe"] and p["strength"] >= v["safe"])
+        assert all((max(p["rank1"], p["informed"]) <= 0.1 * r["reid"]["baseline"]) for p in v["points"] if v["safe"] and p["strength"] >= v["safe"])
     assert len({p["face"] for v in m.values() for p in v["points"]}) == sum(len(v["points"]) for v in m.values())
     assert any(abs(s["threshold"] - r["faces"]["used"]) < 1e-3 for s in r["faces"]["sweep"])
     assert [p["total"] for p in r["plates"]] == [7, 7, 7] and all(p["ms"] > 0 for p in r["plates"])
     assert any(p["threshold"] == r["people"]["used"] for p in r["people"]["rows"])
+
+
+# ---- karıştırma tohumu
+def test_shuffle_seed_is_random_unless_given():
+    from anonymize.params import call_args
+    seeds = {call_args("shuffle", 24)[1]["seed"] for _ in range(5)}
+    assert len(seeds) == 5 and min(seeds) > 10**6 and call_args("shuffle", 24, seed=0)[1]["seed"] == 0
+    im = _upload()
+    kw = dict(method="shuffle", strength=32, format="png")
+    a, b = _render(im["id"], [BOX], **kw), _render(im["id"], [BOX], **kw)
+    assert a.content != b.content
+    assert json.loads(a.headers["X-Result"])["protection"]["level"] == "ok"
+    c, d = _render(im["id"], [BOX], seed=0, **kw), _render(im["id"], [BOX], seed=0, **kw)
+    assert c.content == d.content                             # istenirse tekrarlanabilir, ama uyarı verir
+    assert json.loads(c.headers["X-Result"])["protection"]["level"] == "reversible"
+
+
+def test_default_shuffle_cannot_be_undone_with_seed_zero():
+    from anonymize.shuffle import shuffle_region
+    im, img = _upload(), cv2.imread(str(ROOT / "data" / "lena.jpg"))
+    x, y, w, h = 200, 190, 150, 150
+
+    def undo(**kw):
+        out = cv2.imdecode(np.frombuffer(_render(im["id"], [BOX], method="shuffle", strength=24, expand=0, format="png",
+                                                 **kw).content, np.uint8), cv2.IMREAD_COLOR)[y:y + h, x:x + w]
+        back = np.empty_like(out).reshape(-1, 3)
+        back[shuffle_region(np.arange(w * h).reshape(h, w), 24, 0).ravel()] = out.reshape(-1, 3)
+        return cv2.absdiff(back.reshape(out.shape), img[y:y + h, x:x + w]).mean()
+    assert undo(seed=0) == 0 and undo() > 5
+
+
+# ---- başka siteden gelen istekler
+@pytest.mark.parametrize("headers, ok", [
+    ({}, True),                                               # curl, betik
+    ({"Origin": "http://localhost", "Sec-Fetch-Site": "same-origin"}, True),
+    ({"Origin": "https://baska-site.example", "Sec-Fetch-Site": "cross-site"}, False),
+    ({"Origin": "https://baska-site.example"}, False),        # Sec-Fetch-Site göndermeyen eski tarayıcı
+    ({"Origin": "http://localhost:3000", "Sec-Fetch-Site": "same-site"}, False),   # aynı bilgisayardaki başka uygulama
+    ({"Origin": "null"}, False),
+])
+def test_only_own_page_can_change_things(no_people, headers, ok):
+    data = (ROOT / "data" / "lena.jpg").read_bytes()
+    r = client.post("/api/people?name=a.jpg", content=data, headers={"Content-Type": "text/plain", **headers})
+    assert r.status_code == (200 if ok else 403)
+    assert len(client.get("/api/people").json()["people"]) == ok
+    assert client.delete("/api/people/yok", headers=headers).status_code == (200 if ok else 403)
+    assert client.get("/", headers=headers).status_code == 200
+
+
+# ---- videoda ses
+def _streams(path):
+    import subprocess
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(path)], capture_output=True).stderr
+    return b"Audio:" in err, b"Video: h264" in err
+
+
+@pytest.mark.parametrize("source_has_audio", [True, False])
+def test_video_audio_only_when_asked(tmp_path, source_has_audio):
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg yok")
+    src = ROOT / "data" / "test_pan.mp4"
+    if source_has_audio:
+        src = tmp_path / "sesli.mp4"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(ROOT / "data" / "test_pan.mp4"), "-f", "lavfi", "-i", "sine=440",
+                        "-shortest", "-c:v", "copy", "-c:a", "aac", str(src)], check=True)
+    v = client.post("/api/videos?name=a.mp4", content=src.read_bytes()).json()
+    for keep in (False, True):
+        body = {"kinds": ["face"], "method": "mosaic", "strength": 16, "keep_audio": keep}
+        assert client.post(f"/api/videos/{v['id']}/process", json=body).status_code == 200
+        s = _wait(v["id"])
+        out = tmp_path / f"o{keep}.mp4"
+        out.write_bytes(client.get(f"/api/videos/{v['id']}/result").content)
+        expected = keep and source_has_audio
+        assert s["state"] == "done" and s["audio"] == expected and _streams(out) == (expected, True)
+        assert len(_frames(out)) == s["frames"]              # ses kareleri kesmez
+
+
+def test_photo_uses_fine_face_search_live_and_video_do_not(monkeypatch):
+    used = []
+    monkeypatch.setattr(server, "_run_detector", lambda name, img: used.append(name) or [])
+    client.post(f"/api/images/{_upload()['id']}/detect")
+    assert "yunet-fine" in used and "yunet" not in used
+    used.clear()
+    server._detect_live(["face", "plate", "screen"], None)
+    assert used == ["yunet", "plate-fast", "screen-fast"]
+    used.clear()
+    server.KindsDetector(["face", "plate", "screen"]).detect(None)
+    assert sorted(used) == ["plate", "screen", "yunet"]        # aynı anda aranır, sıra değişebilir
+
+
+def test_photo_search_keeps_going_when_one_model_fails(monkeypatch):
+    def run(name, img):
+        if name == "plate":
+            raise RuntimeError("bozuk")
+        return [(1, 2, 3, 4)]
+    monkeypatch.setattr(server, "_run_detector", run)
+    monkeypatch.setattr(server, "screen_model", lambda: None)
+    r = client.post(f"/api/images/{_upload()['id']}/detect").json()
+    assert [b["kind"] for b in r["boxes"]] == ["face"] and list(r["errors"]) == ["plate"]
+    with pytest.raises(RuntimeError):                         # videoda ise iş durur: sansürsüz çıkmasın
+        server.KindsDetector(["face", "plate"]).detect(None)

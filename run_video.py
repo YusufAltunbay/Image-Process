@@ -28,7 +28,7 @@ def main():
     p.add_argument("--exempt-threshold", type=float, default=0.40,
                    help="Kişi eşleşme eşiği (kosinüs; yüksek = daha temkinli, daha az yüz açık kalır)")
     p.add_argument("--screens", action="store_true",
-                   help="Açık bilgisayar/monitör (laptop, tv) kutularını da sansürle (models/yolov8n.onnx gerekir)")
+                   help="Açık bilgisayar/monitör (laptop, tv) kutularını da sansürle (models/yolov8s.onnx gerekir)")
     p.add_argument("--score-threshold", type=float, default=0.45, help="YuNet güven eşiği")
     p.add_argument("--method", default="mosaic", choices=sorted(METHODS))
     p.add_argument("--strength", type=float, default=None,
@@ -45,7 +45,8 @@ def main():
                    help="--method adaptive iken altta yatan yöntem")
     p.add_argument("--impl", default="cv", choices=["cv", "manual"], help="filtre/hareket gerçeklemesi")
     p.add_argument("--angle", type=float, default=0.0, help="hareket bulanıklığı açısı (derece)")
-    p.add_argument("--seed", type=int, default=0, help="piksel karıştırma tohumu")
+    p.add_argument("--seed", type=int, default=None,
+                   help="piksel karıştırma tohumu. Verilmezse rastgele; tohumu bilen karıştırmayı geri alabilir")
     p.add_argument("--detect-every", type=int, default=5)
     p.add_argument("--tracker", default="template", choices=["template", "mil", "csrt", "kcf"])
     p.add_argument("--no-tracker", action="store_true")

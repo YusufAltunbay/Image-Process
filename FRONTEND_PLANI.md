@@ -49,8 +49,8 @@ kadar durur; sunumda yedek olur. Ersin de bu sırada onun üstünde çalışmaya
 └───────────────────────────────────────────────┴──────────────────────┘
 ```
 
-- **Koruma göstergesi:** değerleri `results/experiments_lfw/` ölçümlerinden gelir (mozaik ≥ 12 px, ortalama ≥ 31,
-  medyan ≥ 41, karıştırma ≥ 24; Gauss ve hareket bulanıklığı denenen hiçbir şiddette güvenli değil).
+- **Koruma göstergesi:** değerleri `results/experiments_lfw/` ölçümlerinden gelir (mozaik ≥ 12 px, ortalama ≥ 41,
+  medyan ≥ 51, karıştırma ≥ 24; Gauss ve hareket bulanıklığı denenen hiçbir şiddette güvenli değil).
   - Eşikler yaklaşık 146 px'lik yüz kutusunda ölçüldü. Gösterge bu yüzden kutu boyutuna oranlanır ve bunun
     bir tahmin olduğu yazılır.
   - Yalnızca yüz için gösterilir; plaka ve ekranda böyle bir ölçümümüz yok.
@@ -110,5 +110,5 @@ Vakit daralırsa 1–4 tek başına sunulabilir; video ve kamera için `app.py` 
 
 ## 8. Açık konular
 
-- Ekran sansürünün modeli `models/yolov8n.onnx` depoda yok; `scripts/export_yolo.py` ile üretiliyor. Dosya yoksa
+- Ekran sansürünün modeli `models/yolov8s.onnx` depoda yok; `scripts/export_yolo.py` ile üretiliyor. Dosya yoksa
   arayüzde "Ekran" seçeneği kapalı görünür ve nedeni yazar.

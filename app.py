@@ -15,12 +15,12 @@ from detection import get_detector
 from detection.identity import DEFAULT_SFACE, DEFAULT_THRESHOLD, exempt_detector, find_exempt
 from detection.video import VideoAnonymizer
 from ui.compare import compare_html
+from detection.yolo import screen_model
 from ui.support import (BASES, FILTERS, SPECS, anonymize_video, call_args, camera_frames, decode_image, draw_boxes,
                         encode_png, final_boxes, parse_camera_source, reencode_h264, run)
 from ui.support import draw_exempt, make_matcher
 
 ROOT = Path(__file__).resolve().parent
-YOLO_MODEL = ROOT / "models" / "yolov8n.onnx"
 st.set_page_config(page_title="Mahremiyet Koruma", page_icon="🛡️", layout="wide")
 
 
@@ -39,7 +39,7 @@ def detect_cached(key, det_name, ekey, _img, _exempt=None):
 
     Yüz bilgisi: [(kutu, benzerlik, 'açık'|'sansür')]; kişi hariç tutma kapalıysa boş.
     """
-    det = load_detector(det_name, ekey, _exempt)
+    det = load_detector(det_name.replace("yunet", "yunet-fine"), ekey, _exempt)  # fotoğrafta küçük yüzler de aranır
     ex = find_exempt(det)
     if ex:
         ex.reset()                    # bağımsız görüntü: önceki görüntünün karar belleği etkisiz
@@ -76,7 +76,8 @@ with st.sidebar:
     if target == "motion":
         opts["angle"] = st.slider("Açı (°)", 0, 180, 0, help="0 = yatay, 90 = dikey")
     if target == "shuffle":
-        opts["seed"] = st.number_input("Tohum (seed)", 0, 10**6, 0)
+        opts["seed"] = st.number_input("Tohum (boş = rastgele)", 0, 10**6, None,
+                                       help="Tohumu bilen biri karıştırmayı geri alabilir. Yalnızca sonucu tekrarlamak için gir.")
 
     st.subheader("Bölge")
     expand = st.slider("Kutu genişletme", 0.0, 0.6, 0.2, 0.05, help="Tespit kutusunu oransal büyütür. Yalnızca burada uygulanır.")
@@ -91,11 +92,11 @@ with st.sidebar:
     det_name = st.selectbox("Tespitçi", list(DETECTORS), format_func=DETECTORS.get,
                             help="YuNet yan profil ve küçük yüzlerde daha başarılıdır. Plaka: eğitilmiş YOLOv9 modeli. "
                                  "Klasik yöntem model kullanmaz ama gerçek fotoğraflarda çok daha zayıftır.")
-    screens = st.checkbox("Açık bilgisayar / ekranları da sansürle", value=False, disabled=not YOLO_MODEL.exists(),
+    screens = st.checkbox("Açık bilgisayar / ekranları da sansürle", value=False, disabled=screen_model() is None,
                           help="YOLO ile dizüstü (laptop) ve monitör/TV kutularını bulur. "
-                               "Kapalı dizüstüleri de yakalar; ekranın açık olup olmadığını ayırt etmez.")
-    if not YOLO_MODEL.exists():
-        st.caption("Ekran tespiti için `models/yolov8n.onnx` gerekir: `python scripts/export_yolo.py`")
+                               "Kapalı ekranlar ve arkası dönük cihazlar sansürlenmez; emin olunamayan sansürlenir.")
+    if screen_model() is None:
+        st.caption("Ekran tespiti için `models/yolov8s.onnx` gerekir: `python scripts/export_yolo.py`")
     det_id = det_name + ("+screen" if screens else "")
 
     st.subheader("Kişiyi hariç tut")
@@ -261,7 +262,7 @@ else:
                     "Görüntü bu bilgisayardaki kameradan okunur, kaydedilmez.")
         else:
             s_l, kw_l = call_args(method, strength, shape=shape, feather=feather, base=base, **opts)
-            live_det = {"plate": "plate-fast", "yunet+plate": "yunet+plate-fast"}.get(det_name, det_name) + ("+screen" if screens else "")
+            live_det = {"plate": "plate-fast", "yunet+plate": "yunet+plate-fast"}.get(det_name, det_name) + ("+screen-fast" if screens else "")
             live_detector = load_detector(live_det, ekey, exempt)
             live_ex = find_exempt(live_detector)
             if live_ex:

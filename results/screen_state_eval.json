@@ -1,0 +1,73 @@
+{
+  "threshold": 0.33,
+  "unsure": 71,
+  "photo": {
+    "on": 266,
+    "on_kept": 260,
+    "off": 268,
+    "off_skipped": 233
+  },
+  "live": {
+    "on": 266,
+    "on_kept": 255,
+    "off": 268,
+    "off_skipped": 231
+  },
+  "classes": {
+    "laptop": {
+      "on": 95,
+      "on_kept": 90,
+      "off": 104,
+      "off_skipped": 86
+    },
+    "tv": {
+      "on": 145,
+      "on_kept": 145,
+      "off": 76,
+      "off_skipped": 65
+    },
+    "cell phone": {
+      "on": 26,
+      "on_kept": 25,
+      "off": 88,
+      "off_skipped": 82
+    }
+  },
+  "sweep": [
+    {
+      "threshold": 0.1,
+      "on": 266,
+      "on_kept": 262,
+      "off": 268,
+      "off_skipped": 181
+    },
+    {
+      "threshold": 0.2,
+      "on": 266,
+      "on_kept": 262,
+      "off": 268,
+      "off_skipped": 215
+    },
+    {
+      "threshold": 0.33,
+      "on": 266,
+      "on_kept": 260,
+      "off": 268,
+      "off_skipped": 233
+    },
+    {
+      "threshold": 0.5,
+      "on": 266,
+      "on_kept": 249,
+      "off": 268,
+      "off_skipped": 245
+    },
+    {
+      "threshold": 0.65,
+      "on": 266,
+      "on_kept": 239,
+      "off": 268,
+      "off_skipped": 251
+    }
+  ]
+}

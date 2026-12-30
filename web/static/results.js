@@ -23,6 +23,7 @@
         ${[0, 0.5, 1].map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${pct(v)}</text>`).join("")}
         ${pts.map((p) => `<text x="${x(p.strength)}" y="${H - 7}" text-anchor="middle">${p.strength}</text>`).join("")}
         <line class="cursor" y1="${T}" y2="${y(0)}"/>
+        <polyline class="informed" points="${pts.map((p) => `${x(p.strength)},${y(p.informed)}`).join(" ")}"/>
         <polyline points="${pts.map((p) => `${x(p.strength)},${y(p.rank1)}`).join(" ")}"/>
         ${pts.map((p) => `<circle class="${safe(p) ? "safe" : ""}" cx="${x(p.strength)}" cy="${y(p.rank1)}" r="4.5"/>`).join("")}
       </svg></article>`);
@@ -35,11 +36,11 @@
       const p = pts[i];
       node.querySelector("img").src = p.face;
       node.querySelector("b").textContent = `${pct(p.rank1)} tanındı`;
-      node.querySelector(".look span").textContent = `${p.strength} px ${m.unit}. ${safe(p) ? "Yüz tanımaya karşı yeterli." : "Saldırgan kişiyi hâlâ bulabiliyor."}`;
+      node.querySelector(".look span").textContent = `Yöntemi bilen saldırgan: ${pct(p.informed)}. ${p.strength} px ${m.unit}. ${safe(p) ? "Yüz tanımaya karşı yeterli." : "Saldırgan kişiyi hâlâ bulabiliyor."}`;
       dots.forEach((d, k) => d.setAttribute("r", k === i ? 7 : 4.5));
       cursor.setAttribute("x1", x(p.strength)); cursor.setAttribute("x2", x(p.strength));
       svg.setAttribute("aria-valuenow", p.strength);
-      svg.setAttribute("aria-valuetext", `${p.strength} piksel, yüzlerin ${pct(p.rank1)} kadarı tanındı`);
+      svg.setAttribute("aria-valuetext", `${p.strength} piksel, yüzlerin ${pct(p.rank1)} kadarı, yöntemi bilen saldırganda ${pct(p.informed)} kadarı tanındı`);
     };
     const follow = (e) => {
       const r = svg.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * W;
@@ -67,7 +68,8 @@
         <h2>Bulanık görünen yüz hâlâ tanınabiliyor</h2>
         <div class="intro"><figure><img src="${reid.original}" alt="Sansürsüz örnek yüz" width="96" height="96"><figcaption>Sansürsüz: ${pct(reid.baseline)} tanındı</figcaption></figure>
         <p>${num(reid.people)} kişinin ${num(reid.probes)} fotoğrafını sansürleyip bir yüz tanıma modeline kim olduğunu sorduk. 31 px Gauss bulanıklığında bile yüzlerin ${pct(g31.rank1)} kadarını doğru bildi.
-        Tanınma %10'un altına inip orada kalıyorsa ayarı güvenli saydık (yeşil bant, dolu noktalar). Grafiklerin üstünde gez: örnek yüz o ayara göre değişir.</p></div>
+        Sonra saldırganı güçlendirdik: yöntemi bilsin ve kendi fotoğraflarını da aynı şekilde sansürleyip karşılaştırsın. İki saldırıda da tanınma %10'un altına inip orada kalıyorsa ayarı güvenli saydık (yeşil bant, dolu noktalar). Grafiklerin üstünde gez: örnek yüz o ayara göre değişir.</p></div>
+        <p class="legend"><span><i></i>Sansürsüz fotoğraflarla karşılaştıran</span><span><i class="informed"></i>Yöntemi bilen</span></p>
         <div class="methods"></div>
         <p class="note">Yüz kutusunun uzun kenarı yaklaşık ${reid.face_px} px. Daha büyük yüzde daha güçlü ayar gerekir; sansür ekranındaki koruma tahmini bunu hesaba katar. Örnek yüz yalnızca gösterim içindir, oranlar LFW veri setinden gelir.</p>
       </section>
@@ -97,8 +99,8 @@
           used: r === known, cells: [num(r.threshold, r.threshold === 0.363 ? 3 : 2) + (r === known ? " (kullanılan)" : ""), bar(r.same, "%" + num(r.same * 100, 1)), r.other > 0 ? `yaklaşık ${num(Number((1 / r.other).toPrecision(2)))} çiftte 1` : "hiç"] })))}
       </section>
       <details><summary>Yeniden tanıma deneyinin bütün sayıları</summary>
-        ${table(["Yöntem", "Ayar (px)", "Tanınan", "Benzerlik (SSIM)", "Süre"], methods.flatMap((m) => m.points.map((p) => ({
-          cells: [m.label, p.strength, "%" + num(p.rank1 * 100, 1), num(p.ssim, 2), `${num(p.ms, 1)} ms`] }))))}
+        ${table(["Yöntem", "Ayar (px)", "Tanınan", "Yöntemi bilen saldırgan", "Benzerlik (SSIM)", "Süre"], methods.flatMap((m) => m.points.map((p) => ({
+          cells: [m.label, p.strength, "%" + num(p.rank1 * 100, 1), "%" + num(p.informed * 100, 1), num(p.ssim, 2), `${num(p.ms, 1)} ms`] }))))}
       </details>
     </div>`));
     root.querySelector(".methods").append(...methods.map((m) => panel(m)));

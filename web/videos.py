@@ -13,7 +13,7 @@ from pathlib import Path
 
 import cv2
 
-from ui.support import anonymize_video, reencode_h264
+from ui.support import anonymize_video, has_audio, reencode_h264
 
 MAX_VIDEOS = 2
 PREFIX = "mahremiyet_video_"
@@ -34,6 +34,7 @@ class Video:
         self.frames = self.done = 0
         self.error = ""
         self.playable = False
+        self.audio = False  # sonuçta ses var mı
         self.seconds = 0.0
         self._stop = threading.Event()
         self._deleted = False
@@ -79,21 +80,21 @@ class Video:
 
     def status(self) -> dict:
         return {"state": self.state, "done": self.done, "frames": self.frames, "error": self.error,
-                "playable": self.playable, "seconds": round(self.seconds, 1)}
+                "playable": self.playable, "seconds": round(self.seconds, 1), "audio": self.audio}
 
     def file(self, which: str) -> Path | None:
         if self.state != "done":
             return None
         return self._result if which == "result" else self._preview
 
-    def start(self, detector, method, strength, **opts) -> bool:
+    def start(self, detector, method, strength, keep_audio=False, **opts) -> bool:
         """İşi başlatır; zaten çalışıyorsa False."""
         with self._lock:
             if self.state in ("working", "encoding") or self._deleted:
                 return False
             self.state, self.done, self.error = "working", 0, ""
             self._stop.clear()
-        threading.Thread(target=self._run, args=(detector, method, strength, opts), daemon=True).start()
+        threading.Thread(target=self._run, args=(detector, method, strength, keep_audio, opts), daemon=True).start()
         return True
 
     def _tick(self):
@@ -101,7 +102,7 @@ class Video:
             raise Cancelled
         self.done += 1
 
-    def _run(self, detector, method, strength, opts):
+    def _run(self, detector, method, strength, keep_audio, opts):
         # Her iş yeni dosyaya yazar: Windows'ta tarayıcının okuduğu eski sonucun üzerine yazılamaz.
         run = uuid.uuid4().hex[:8]
         raw, web = self.dir / f"ham_{run}.mp4", self.dir / f"sonuc_{run}.mp4"
@@ -113,13 +114,14 @@ class Video:
                 if not stats["frames"] or not raw.exists():
                     raise OSError("Videoda okunabilir kare yok.")
                 self.state = "encoding"
-                h264 = reencode_h264(raw, web)
+                h264 = reencode_h264(raw, web, self.source if keep_audio else None)
                 if h264 and self._preview is None and reencode_h264(self.source, self.dir / "kaynak_web.mp4"):
                     self._preview = self.dir / "kaynak_web.mp4"
                 if self._stop.is_set():
                     raise Cancelled
                 self.seconds = time.perf_counter() - t0
             self._result = web if h264 else raw
+            self.audio = keep_audio and h264 and has_audio(web)
             self.playable = h264 and self._preview is not None
             self.frames = stats["frames"]
             state = "done"

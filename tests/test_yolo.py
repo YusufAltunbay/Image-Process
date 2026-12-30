@@ -4,7 +4,7 @@ import pytest
 
 from detection import get_detector
 from detection.plate import CombinedDetector
-from detection.yolo import COCO_IDS, YoloDetector, decode, letterbox
+from detection.yolo import COCO_IDS, KEYBOARD_ID, YoloDetector, decode, letterbox, screen_model
 
 NC = 80
 
@@ -19,15 +19,18 @@ def raw_output(dets, n=8400):
 
 
 class FakeSession:
-    def __init__(self, out):
-        self.out, self.last = out, None
+    def __init__(self, out, features=None):
+        self.out, self.last, self.features = out, None, features or {}
 
     def get_inputs(self):
-        return [type("I", (), {"name": "images"})()]
+        return [type("I", (), {"name": "images", "shape": [1, 3, 640, 640]})()]
 
-    def run(self, _names, feed):
+    def get_outputs(self):
+        return [type("O", (), {"name": n})() for n in ("output0", *self.features)]
+
+    def run(self, names, feed):
         self.last = feed["images"]
-        return [self.out]
+        return [self.out, *(self.features[n] for n in names[1:])]
 
 
 def test_letterbox_geometry():
@@ -122,7 +125,7 @@ def test_app_screens_checkbox_disabled_without_model():
     at = AppTest.from_file(str(Path(__file__).resolve().parent.parent / "app.py"), default_timeout=60).run()
     cb = [c for c in at.checkbox if "ekran" in c.label.lower()]
     assert not at.exception and len(cb) == 1
-    assert cb[0].disabled == (not (Path(__file__).resolve().parent.parent / "models" / "yolov8n.onnx").exists())
+    assert cb[0].disabled == (screen_model() is None)
 
 
 def test_decode_drops_nonfinite_coordinates():
@@ -147,7 +150,7 @@ def test_run_video_screens_without_model_is_friendly(tmp_path):
     import subprocess, sys, os
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
-    if (root / "models" / "yolov8n.onnx").exists():
+    if screen_model():
         pytest.skip("model mevcut")
     r = subprocess.run([sys.executable, "run_video.py", "--source", str(root / "data" / "test_pan.mp4"), "--screens",
                         "--output", str(tmp_path / "o.mp4")], cwd=root, capture_output=True, text=True,
@@ -184,11 +187,11 @@ def test_flat_boxes_are_not_screens():
 
 def test_detector_returns_only_screen_and_drops_flat_boxes():
     cx, cy = 100, 100
-    # (1) laptop 100x100: yalnızca üst %62; (2) yassı 'tv' kutusu (ayak): atılır; (3) telefon: tamamı
+    # (1) klavyesi görünmeyen laptop: tamamı; (2) yassı 'tv' kutusu (ayak): atılır; (3) telefon: tamamı
     out = raw_output([(cx, cy, 100, 100, "laptop", 0.9), (400, 400, 120, 30, "tv", 0.9), (500, 150, 40, 80, "cell phone", 0.9)])
     det = YoloDetector(session=FakeSession(out))
     res = det.detect(np.full((640, 640, 3), 120, np.uint8))
-    assert (50, 50, 100, 80) in res and (480, 110, 40, 80) in res and len(res) == 2
+    assert (50, 50, 100, 100) in res and (480, 110, 40, 80) in res and len(res) == 2
 
 
 def _laptop(screen_frac, h=200, w=300, seed=1):
@@ -235,3 +238,118 @@ def test_portrait_laptop_with_hinge_is_cut_but_portrait_tablet_is_whole():
     grad = np.tile(np.linspace(60, 200, 300, dtype=np.uint8)[:, None, None], (1, 200, 3))  # düz tablet ekranı
     assert find_screen(grad, (0, 0, 200, 300), "laptop") == (0, 0, 200, 300)
     assert find_screen(grad, (0, 0, 200, 300), "tv") == (0, 0, 200, 300)
+
+
+# ------------------------------------------------------------ klavyeye göre ekranın altı
+def test_laptop_is_cut_only_when_keyboard_shows_it_from_the_front():
+    img, box = np.full((400, 600, 3), 120, np.uint8), (100, 100, 200, 200)
+    cut = lambda *kb: find_screen(img, box, "laptop", list(kb))[3]  # noqa: E731
+    assert cut() == 200                                    # klavye görünmüyor: tamamı kapanır
+    assert cut((110, 210, 180, 70)) == round(200 * (0.55 + 0.04))
+    assert cut((110, 210, 90, 70)) == 200                  # dar klavye: dizüstü yandan
+    assert cut((180, 210, 120, 70)) == 200                 # klavye yana kaymış
+    assert cut((110, 120, 180, 150)) == 200                # klavye üstte: ters ya da tepeden
+    assert cut((110, 290, 180, 90)) == 200                 # başka bir klavye
+
+
+def test_edge_search_cannot_cut_above_keyboard(monkeypatch):
+    import detection.screen as sc
+    img, box, kb = np.full((400, 600, 3), 120, np.uint8), (0, 0, 200, 200), [(10, 120, 180, 60)]
+    for hinge, expected in ((0.35, 0.64), (0.68, 0.68), (0.9, 0.72), (None, 0.64)):
+        monkeypatch.setattr(sc, "hinge_fraction", lambda g, h=hinge: h)
+        assert find_screen(img, box, "laptop", kb)[3] == round(200 * expected)
+
+
+def test_detector_passes_keyboards_and_does_not_report_them():
+    img = np.full((640, 640, 3), 120, np.uint8)
+    out = raw_output([(200, 200, 200, 200, "laptop", 0.9), (200, 250, 180, 60, "tv", 0.0), (500, 500, 90, 40, "tv", 0.0)])
+    out[0, 4 + KEYBOARD_ID, 1:3] = 0.3
+    assert YoloDetector(session=FakeSession(out)).detect(img) == [(100, 100, 200, round(200 * (0.6 + 0.04)))]
+
+
+def test_flexible_model_gets_unpadded_input_and_boxes_map_back():
+    sess = FakeSession(raw_output([(480, 256, 96, 64, "tv", 0.9)]))
+    sess.get_inputs = lambda: [type("I", (), {"name": "images", "shape": ["batch", 3, "height", "width"]})()]
+    det = YoloDetector(session=sess, screen_only=False)
+    assert det.detect(np.zeros((500, 1000, 3), np.uint8)) == [(450, 233, 100, 67)]
+    assert sess.last.shape == (1, 3, 480, 960)
+    assert get_detector("screen-fast", session=sess).imgsz == 640
+
+
+def test_old_small_model_is_used_when_new_one_is_missing(monkeypatch, tmp_path):
+    import detection.yolo as y
+    monkeypatch.setattr(y, "DEFAULT_MODEL", tmp_path / "s.onnx")
+    monkeypatch.setattr(y, "OLD_MODEL", tmp_path / "n.onnx")
+    assert y.screen_model() is None
+    (tmp_path / "n.onnx").touch()
+    assert y.screen_model().name == "n.onnx"
+    (tmp_path / "s.onnx").touch()
+    assert y.screen_model().name == "s.onnx"
+
+
+# ------------------------------------------------------------ açık / kapalı ekran
+def _state_session(dets):
+    maps = {"feat16": np.zeros((1, 256, 40, 40), np.float32), "feat32": np.zeros((1, 512, 20, 20), np.float32)}
+    return FakeSession(raw_output(dets), maps)
+
+
+def test_off_and_turned_away_screens_are_skipped(monkeypatch):
+    import detection.yolo as y
+    seen = []
+    monkeypatch.setattr(y, "on_probability", lambda f, box: seen.append(tuple(round(v) for v in box)) or (0.1 if box[0] < 300 else 0.9))
+    sess = _state_session([(100, 200, 80, 60, "cell phone", 0.9), (500, 200, 80, 60, "cell phone", 0.9)])
+    img = np.full((320, 640, 3), 120, np.uint8)
+    det = YoloDetector(session=sess)
+    assert det.tells_on_from_off and det.detect(img) == [(460, 10, 80, 60)]
+    assert (60, 170, 80, 60) in seen                       # kutu model girişi koordinatlarında verilir (üst boşluk 160)
+    assert len(YoloDetector(session=sess, screen_only=False).detect(img)) == 2
+
+
+def test_everything_is_censored_when_model_cannot_tell(monkeypatch):
+    import detection.yolo as y
+    monkeypatch.setattr(y, "on_probability", lambda *a: 0.0)
+    det = YoloDetector(session=FakeSession(raw_output([(100, 200, 80, 60, "cell phone", 0.9)])))
+    assert not det.tells_on_from_off and len(det.detect(np.full((640, 640, 3), 120, np.uint8))) == 1
+
+
+def test_describe_reads_the_box_and_its_center():
+    from detection.screen_state import describe
+    a, b = np.zeros((2, 40, 40), np.float32), np.zeros((3, 20, 20), np.float32)
+    a[0, 10:20, 10:20] = 1                                 # kutu: 160..320 px
+    a[1, 19, 19] = 5                                       # yalnızca köşede: ortada görünmez
+    d = describe((a, b), (160, 160, 160, 160))
+    assert d.shape == (2 * 2 * (2 + 3),)
+    assert d[0] == 1 and d[3] == 5 and d[4] == 1 and d[7] == 0
+
+
+def test_small_devices_are_treated_as_on_and_edges_do_not_crash():
+    from detection.screen_state import on_probability
+    maps = (np.zeros((256, 40, 40), np.float32), np.zeros((512, 20, 20), np.float32))
+    assert on_probability(maps, (10, 10, 30, 20)) == 1.0
+    for box in ((-20, -20, 60, 60), (630, 630, 60, 60), (0, 0, 640, 640), (100, 100, 41, 1)):
+        assert 0 <= on_probability(maps, box) <= 1
+
+
+def test_real_model_tells_lit_screen_from_the_same_dark_screen():
+    det = YoloDetector() if screen_model() else None
+    if det is None or not det.tells_on_from_off:
+        pytest.skip("ekran modeli yok ya da eski")
+
+    def monitor(lit):
+        import cv2
+        img = np.full((480, 640, 3), (150, 165, 175), np.uint8)
+        cv2.rectangle(img, (0, 400), (640, 480), (70, 100, 130), -1)
+        cv2.rectangle(img, (290, 330), (350, 400), (40, 40, 40), -1)
+        cv2.rectangle(img, (230, 392), (410, 406), (40, 40, 40), -1)
+        cv2.rectangle(img, (140, 90), (500, 330), (25, 25, 25), -1)
+        cv2.rectangle(img, (152, 102), (488, 312), (250, 245, 240) if lit else (14, 14, 14), -1)
+        if lit:
+            cv2.rectangle(img, (152, 102), (488, 124), (200, 120, 40), -1)
+            for y in range(140, 300, 14):
+                cv2.line(img, (170, y), (300 + (y * 37) % 160, y), (60, 60, 60), 3)
+        return img
+
+    def is_on(img):                                        # çizimi model bulmayabilir: karar doğrudan sorulur
+        _, features, scale, pad = det.forward(img)
+        return det._is_on(features, (140, 90, 360, 316), scale, pad)
+    assert is_on(monitor(True)) and not is_on(monitor(False))

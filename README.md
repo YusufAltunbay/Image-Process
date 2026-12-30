@@ -47,7 +47,7 @@ Notlar:
 - `impl="cv"` median, uint8 dışı görüntüde k>5 ise otomatik `manual`'a düşer.
 - Elips köşeleri orijinal kalır. Kutular sırayla uygulanır ve **çakışan kutularda hiçbir kutu öncekinin anonimleştirdiği pikselleri orijinale döndürmez** (`adaptive` dahil). Yüzü tam kapatmak için `expand` ile kutuyu büyütün (örn. 0.2–0.3); mahremiyet ölçümlerinde bu ayarı sabit tutun.
 - `adaptive` örneği: `anonymize(img, boxes, "adaptive", 0.2, base="gaussian", shape="ellipse", feather=0.3, expand=0.2)`. Her kutu orijinal görüntüden ayrı hesaplanır; çakışmada sonraki kutu üste yazılır.
-- `shuffle` vektörel çalışır; aynı `seed` aynı sonucu verir ama sürümler arasında aynı permütasyon garanti edilmez. Bloktaki piksel değerlerini korur ve seed bilinirse geri alınabilir; mahremiyet iddiası için tek başına kullanmayın.
+- `shuffle` vektörel çalışır; aynı `seed` aynı sonucu verir ama sürümler arasında aynı permütasyon garanti edilmez. Arayüzler ve `run_video.py` tohumu varsayılan olarak rastgele seçer. Bloktaki piksel değerlerini korur ve seed bilinirse geri alınabilir; mahremiyet iddiası için tek başına kullanmayın.
 - `manual` hareket bulanıklığı yavaştır (1080p, 400×400 kutu, k=31: ~1.4 sn); gerçek zamanlı için `impl="cv"`.
 
 ## Değerlendirme modülü (`evaluation/`)
@@ -101,7 +101,11 @@ Yusuf'un modülü: Haar ve YuNet yüz tespiti, takip, video/webcam akışı, tes
 
 - **Kutu genişletme tek yerde:** `detection.boxes.prepare_boxes` kutuları %20 genişletir (`VideoAnonymizer(expand=0.2)`). Bu yüzden `anonymize(...)` çağrısında `expand` verilmez (varsayılan 0); ikisi birlikte verilirse kutu iki kez büyür.
 - `run_video.py`: `--blocks` yalnızca `mosaic` yöntemine iletilir; `--shape` ve `--feather` tüm yöntemlerde çalışır (`--method gaussian --strength 15` gibi).
-- **Açık bilgisayar / ekran sansürü (YOLO):** `detection/yolo.py`, COCO YOLOv8n'i `onnxruntime` ile çalıştırıp `laptop`, `tv` (monitörler) ve `cell phone` (telefon, çoğu tablet) kutularını bulur. Cihazın tamamı değil **yalnızca ekran bölgesi** sansürlenir (`screen_only=True`, `detection/screen.py`): kutu şekline ve sınıfa dayalı basit kurallar kullanılır (yatay dizüstü: ekranın alt kenarı (menteşe) görüntüden kestirilir, bulunamazsa üst %80; monitör: üst %90, telefon: tamamı; dikey duran `laptop`/`tv` kutusu tablet sayılıp tamamen sansürlenir; ekranı görüntüden ayrıca bulmak gerçek fotoğraflarda güvenilir çıkmadığı için denenip bırakıldı); çok yassı/uzun kutular (monitör ayağı, kaide, klavye; en-boy oranı > 3.2) atılır. Yüzle birlikte kullanmak için `get_detector("yunet+plate+screen")` (`screen` = bu YOLO tespitçisi; `plate` Yusuf'un YOLOv9 plaka modeli), `run_video.py --screens` veya arayüzde "Açık bilgisayar / ekranları da sansürle" kutusu. Model bir kez üretilir: `pip install ultralytics onnx` ve `python scripts/export_yolo.py` (→ `models/yolov8n.onnx`, `.gitignore`'dadır: repoya girmez, herkes kendi üretir; ~46 ms/kare CPU; ultralytics AGPL-3.0'dır, yalnızca bu dışa aktarma için gerekir). Model yoksa arayüzde kutu devre dışıdır. Güven eşiği 0.25 (kaçırmamak için). Sınırlar: COCO'da `tablet` sınıfı yok; tabletler `cell phone`/`laptop`/`tv` olarak bulunduğunda yakalanır, bulunamazsa kaçar. Ekranın açık olup olmadığı ayırt edilmez (kapalı dizüstünün üst kısmı da sansürlenir). Duvar projeksiyonları ve COCO'nun tanımadığı ekranlar kaçabilir.
+- **Açık bilgisayar / ekran sansürü (YOLO):** `detection/yolo.py`, COCO YOLOv8s'i `onnxruntime` ile çalıştırıp `laptop`, `tv` (monitörler) ve `cell phone` (telefon, çoğu tablet) kutularını bulur. Cihazın tamamı değil **yalnızca ekran bölgesi** sansürlenir (`screen_only=True`, `detection/screen.py`): kutu şekline ve sınıfa dayalı basit kurallar kullanılır (karşıdan görünen dizüstü: klavyenin üst kenarına kadar; klavye görünmüyorsa veya dizüstü yandansa tamamı; monitör: üst %90, telefon: tamamı; dikey duran `tv` kutusu tablet sayılıp tamamen sansürlenir; ekranı görüntüden ayrıca bulmak gerçek fotoğraflarda güvenilir çıkmadığı için denenip bırakıldı); çok yassı/uzun kutular (monitör ayağı, kaide, klavye; en-boy oranı > 3.2) atılır. Yüzle birlikte kullanmak için `get_detector("yunet+plate+screen")` (`screen` = bu YOLO tespitçisi; `plate` Yusuf'un YOLOv9 plaka modeli), `run_video.py --screens` veya arayüzde "Açık bilgisayar / ekranları da sansürle" kutusu. Model bir kez üretilir: `pip install ultralytics onnx` ve `python scripts/export_yolo.py` (→ `models/yolov8s.onnx`, 45 MB, `.gitignore`'dadır: repoya girmez, herkes kendi üretir; fotoğraf ve videoda 960 piksel girişle ~120 ms, canlı kamerada 640 pikselle (`screen-fast`) ~60 ms/kare CPU; dosya yoksa eski `yolov8n.onnx` kullanılır; ultralytics AGPL-3.0'dır, yalnızca bu dışa aktarma için gerekir). Model yoksa arayüzde kutu devre dışıdır. Güven eşiği 0.25 (kaçırmamak için). Sınırlar: COCO'da `tablet` sınıfı yok; tabletler `cell phone`/`laptop`/`tv` olarak bulunduğunda yakalanır, bulunamazsa kaçar. Kapalı ekranlar ve arkası dönük cihazlar sansürlenmez (aşağıya bakın). Duvar projeksiyonları ve COCO'nun tanımadığı ekranlar kaçabilir.
+- **Küçük yüzler:** fotoğraflarda (`yunet-fine`) görüntü 2 kat büyütülüp uzaktaki yüzler de aranır. WIDER'da 32 px'ten küçük yüzlerin bulunma oranı %62'den %68'e çıkar, precision 0.733'ten 0.687'ye iner (`results/detection_eval_yunet-fine.md`). Video ve canlı kamera hız için `yunet` kullanır.
+- **Video dosyalarında** kareler bir sonraki tespite kadar bekletilir; yeni bulunan yüz aradaki karelerde geriye doğru da kapatılır (`detection/video.py`). Web arayüzünde plaka ve ekran modelleri görüntü sakinken üç tespitte bir çalışır; görüntü değişince ya da takip zayıflayınca hemen çalışır.
+- **Yalnızca açık ekranlar** (`detection/screen_state.py`)**:** bulunan cihazın ekranı bize dönük ve açık değilse sansürlenmez. Karar, YOLO'nun iç özelliklerini okuyan küçük bir sınıflandırıcınındır (`models/screen_on.npz`, eğitim ve ölçüm: `scripts/train_screen_state.py`). Çapraz doğrulamada açık ekranların %98'i sansürlenmeye devam ediyor, kapalı / arkası dönük / yanlış bulunan cihazların %87'si ayıklanıyor (`results/screen_state_eval.md`); emin olunamayan sansürlenir. Daha önce üretilmiş `yolov8s.onnx` için `python scripts/export_yolo.py` yeniden çalıştırılmalıdır; eski dosyada bu ayrım yapılmaz, hepsi sansürlenir.
+- **Ekran ölçümü** (`scripts/download_coco_screens.py`, `scripts/eval_screens.py`, sonuç `results/screen_eval.md`)**:** COCO 2017 doğrulama setinin 503 fotoğrafındaki 781 cihazın %68'i bulunuyor (eski `yolov8n` ile %55). 96 px'ten büyüklerde oran %82, 32 px'ten küçüklerde %31; telefonda %55. Canlı kamera ayarında toplam %66 (`screen_eval_canli.md`). Ekran sansürüne tek başına güvenmeyin, kaçanları elle kutu çizerek kapatın. Fotoğraflar `data/coco/` altına iner (yaklaşık 90 MB) ve repoya girmez.
 - Model dosyaları yolu `Masaüstü` gibi ASCII dışı karakter içerse bile yüklenir (`detection/paths.py`; OpenCV Windows'ta bu yolları okuyamaz).
 
 ## Kişi hariç tutma: "beni sansürleme, kalan herkesi sansürle" (`detection/identity.py`)
@@ -143,6 +147,7 @@ python scripts/run_experiments.py --data data/lfw --embedder sface --sface-model
 | `quality.csv`, `quality_summary.csv` | Görüntü başına / ortalama PSNR, SSIM (kutu içi), süre, `leak_px` (0 olmak zorunda; betik değilse durur) |
 | `reid.csv` | Yeniden tanıma: rank-1/5, taban çizgisi, `relative`, `n_failed` |
 | `safe_threshold.csv` | Yöntem başına güvenli eşik (`--max-relative`, varsayılan 0.1) |
+| `reid_informed.csv`, `safe_threshold_informed.csv` | `--informed`: yöntemi bilen saldırgan (galerisini de aynı yöntemle sansürler) |
 | `curves_rank1.png`, `curves_ssim.png` | Şiddete göre eğriler (yöntem başına panel; blok ve çekirdek boyutları aynı eksende karıştırılmaz) |
 | `tradeoff.png` | Gizlilik–kalite dengesi: x = kutu içi SSIM, y = rank-1 (sağ-alt en iyi) |
 | `grid.png` | Görsel örnek ızgarası (satır = yöntem, sütun = şiddet) |
@@ -164,7 +169,7 @@ ve canlı kamera aynı ekranda açılır.
 
 - Bulunan yüz, plaka ve ekranlar fotoğrafın üstünde türüne göre renkli kutuyla gösterilir. Kutuya tıklamak sansürü
   kaldırır veya geri koyar; sürüklemek elle yeni kutu çizer.
-- **Koruma göstergesi** (`ui/protection.py`): seçilen ayarı LFW deneyinin güvenli eşikleriyle karşılaştırır. Eşikler
+- **Koruma göstergesi** (`ui/protection.py`): seçilen ayarı LFW deneyinin güvenli eşikleriyle (iki saldırganın sıkı olanı) karşılaştırır. Eşikler
   146 px'lik yüz kutusunda ölçüldüğü için şiddet kutu boyutuna oranlanır; sonuç bir tahmindir ve yalnızca yüz içindir.
 - Fotoğraflar yalnızca bellekte tutulur (son 8 tanesi), diske yazılmaz; sunucu yalnızca `localhost`'u dinler.
 - **Canlı kamera:** görüntü sunucuda sansürlenip gelir, kaydedilmez. Özgün görüntü yalnızca "Karşılaştır" veya "Özgün"
@@ -177,7 +182,7 @@ ve canlı kamera aynı ekranda açılır.
   Canlıda yüz her karede aranır; yüzler yerinden oynamadıkça tanıma 5 karede bir yenilenir.
 - **Video:** önce bir kare önizleme olarak açılır, ayar onda denenir. İşleme arka planda sürer, iptal edilebilir. Videolar
   geçici klasörde durur, yeni video açılınca (son 2 tanesi kalır) ve sunucu Ctrl+C ile kapanınca silinir
-  (zorla kapatılırsa bir günden eski kalıntılar sonraki açılışta silinir). Çıktıda ses yoktur;
+  (zorla kapatılırsa bir günden eski kalıntılar sonraki açılışta silinir). Ses varsayılan olarak eklenmez, istenirse eklenir (ffmpeg gerekir);
   tarayıcıda oynatmak için `ffmpeg` gerekir.
 
 ## Arayüz (`app.py`, Streamlit)

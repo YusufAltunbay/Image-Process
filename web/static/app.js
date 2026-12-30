@@ -227,7 +227,7 @@ function settings() {
   return {
     method: m, strength: +$("strength").value, base: $("base").value, impl: $("impl").value,
     blocks: m === "mosaic" && $("auto").checked ? +$("blocks").value : null,
-    angle: +$("angle").value, seed: Math.max(0, Math.min(1e6, Math.round(+$("seed").value) || 0)),
+    angle: +$("angle").value, seed: $("seed").value === "" ? null : Math.max(0, Math.min(1e6, Math.round(+$("seed").value) || 0)),
     expand: +$("expand").value, shape: $("shape").value, feather: +$("feather").value,
   };
 }
@@ -265,15 +265,16 @@ function showProtection(p, method) {
     ok: ["Yüz tanımaya karşı yeterli", "Deneyimizde yüz tanıma modeli bu düzeyde kapatılan yüzlerin en fazla onda birini tanıyabildi. Bu bir tahmindir."],
     weak: [p.weak === p.faces ? "Bu ayar yetersiz" : `${p.faces} yüzün ${p.weak} tanesi için yetersiz`,
            "Yüz bozuk görünse de yüz tanıma modeli kişiyi hâlâ bulabilir. Şiddeti artır."],
+    reversible: ["Bu karıştırma geri alınabilir", "Sabit tohumu bilen biri yüzü aynen geri getirebilir. Gelişmiş ayarlarda tohumu boş bırak."],
     never: ["Bu yöntem yüzü korumuyor", `${name(method)}, deneyimizde denenen hiçbir şiddette güvenli çıkmadı.`],
   }[p.level];
   $("protection").dataset.level = p.level;
   $("verdict").textContent = text[0];
-  $("why").textContent = text[1] + (p.measured || p.level === "none" || p.level === "never" ? "" : " Elips ve kenar yumuşatma deneyde ölçülmedi.");
+  $("why").textContent = text[1] + (p.measured || ["none", "never", "reversible"].includes(p.level) ? "" : " Elips ve kenar yumuşatma deneyde ölçülmedi.");
   const open = live ? seen?.length ?? 0 : boxes.filter((b) => b.kind === "face" && !(b.on && kindOn.face)).length;
   if (video && p.level !== "none") $("why").textContent += " Yalnızca bu kareye bakıldı.";
   if (open) $("why").textContent += ` ${open} yüz açık bırakıldı.`;
-  $("fix").hidden = !["weak", "never"].includes(p.level);
+  $("fix").hidden = !["weak", "never", "reversible"].includes(p.level);
 }
 
 // ---------------------------------------------------------------- sansürleme
@@ -545,6 +546,7 @@ function showStage() {
   $("transport").hidden = !video || s === "working" || (s === "done" && !video.playable);
   $("play").hidden = s !== "done";
   $("everyRow").hidden = !video;
+  $("audioRow").hidden = !video || !cfg.audio;
   $("closeCam").hidden = !live;
   $("camRow").hidden = !live && !!image;               // açılamayan kameradan sonra başkası seçilebilsin
   $("progress").hidden = s !== "working";
@@ -584,7 +586,7 @@ async function processVideo() {
   try {
     await api(`/api/videos/${v.id}/process`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...settings(), kinds, detect_every: +$("every").value }),
+      body: JSON.stringify({ ...settings(), kinds, detect_every: +$("every").value, keep_audio: $("audio").checked }),
     });
     for (;;) {
       await new Promise((r) => setTimeout(r, 400));
@@ -613,6 +615,7 @@ async function processVideo() {
 function finishVideo(v, s) {
   v.stage = s.state === "done" ? "done" : "preview";
   v.playable = s.playable;
+  $("vAfter").muted = !s.audio;
   if (v.stage === "done" && s.playable) {
     for (const [id, which] of [["vAfter", "result"], ["vBefore", "source"]]) $(id).src = `/api/videos/${v.id}/${which}?t=${Date.now()}`;
     $("seek").value = 0;
@@ -621,7 +624,7 @@ function finishVideo(v, s) {
   if (s.state === "error") status(`Video sansürlenemedi: ${s.error}`, true);
   else if (s.state === "cancelled") status("İptal edildi.");
   else if (!s.playable) status("Video hazır ama burada oynatılamıyor (ffmpeg yok). İndirip aç.");
-  else status(`Hazır: ${s.frames} kare, ${Math.round(s.seconds)} saniyede. Ses eklenmedi.`);
+  else status(`Hazır: ${s.frames} kare, ${Math.round(s.seconds)} saniyede. ${s.audio ? "Ses eklendi." : $("audio").checked ? "Videoda ses yok." : "Ses eklenmedi."}`);
 }
 
 const cancelVideo = () => api(`/api/videos/${video.id}/cancel`, { method: "POST" }).catch(() => {});
@@ -684,7 +687,7 @@ async function init() {
   const update = () => { syncControls(); backToPreview(); scheduleRender(); };
   initVideo();
   $("method").addEventListener("change", () => { setMethod($("method").value); update(); });
-  for (const id of ["base", "strength", "blocks", "auto", "expand", "shape", "feather", "impl", "angle", "seed", "every", "source", "mirror"]) $(id).addEventListener("input", update);
+  for (const id of ["base", "strength", "blocks", "auto", "expand", "shape", "feather", "impl", "angle", "seed", "every", "audio", "source", "mirror"]) $(id).addEventListener("input", update);
   $("fix").addEventListener("click", () => {
     setMethod("mosaic");
     $("auto").checked = true;
